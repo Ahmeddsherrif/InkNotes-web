@@ -3,7 +3,19 @@ const Sync = (() => {
   const $ = (id) => document.getElementById(id);
   const BATCH = 200 * 1024; // characters per request: a weak connection still makes progress
   const FIELDS = ['kind', 'name', 'parent', 'order', 'color', 'template', 'created', 'fav', 'edited', 'labels', 'pin', 'group', 'trash', 'note'];
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // Equal as JSON would see it, without building two strings for every stroke on the page.
+  function same(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+    if (Array.isArray(a)) {
+      if (!Array.isArray(b) || a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) if (!same(a[i], b[i])) return false;
+      return true;
+    }
+    for (const k in a) if (a[k] !== undefined && !same(a[k], b[k])) return false;
+    for (const k in b) if (b[k] !== undefined && a[k] === undefined) return false;
+    return true;
+  }
   const get = async (k, fallback) => (await Store.get(k)) ?? fallback;
   let host = null, conn = null, changed = () => {};
   const hooks = {};   // account.js fills: changed, lock, live
@@ -408,7 +420,11 @@ const Sync = (() => {
   function soon() {
     firstEdit ||= Date.now();
     clearTimeout(timer);
-    timer = setTimeout(() => { timer = 0; firstEdit = 0; if (Date.now() >= retryAt) run(); }, Math.max(0, Math.min(8000, firstEdit + 45000 - Date.now())));
+    const upload = () => {
+      if (Ink.writing && Date.now() - firstEdit < 90000) { timer = setTimeout(upload, 2000); return; }
+      timer = 0; firstEdit = 0; if (Date.now() >= retryAt) run();
+    };
+    timer = setTimeout(upload, Math.max(0, Math.min(8000, firstEdit + 45000 - Date.now())));
     changed();
   }
   const back = () => { failures = retryAt = 0; if (Date.now() - last > 5000) run(); };

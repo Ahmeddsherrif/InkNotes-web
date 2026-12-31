@@ -37,22 +37,26 @@
   const report = (e) => { Log.error('Saving failed: ' + (e?.stack || e), 'storage'); ask('Saving failed: ' + (e?.message || e) + '. Export a backup now.', null); };
   // Every storage job runs in turn, so a save and a sync never overwrite each other.
   const serial = (job) => { const done = chain.then(job); chain = done.catch(report); return done; };
+  // Much faster than a JSON round trip: ink points are plain numbers, so a slice copies them.
+  const copyPage = (data) => ({ ...data, items: data.items.map((s) => (s.p ? { ...s, p: s.p.slice() } : JSON.parse(JSON.stringify(s)))) });
+  let since = 0; // oldest unsaved change
   function flush() {
-    clearTimeout(timer);
+    clearTimeout(timer); since = 0;
     if (dirty) {
       const [id, data] = dirty; dirty = null;
       data.items.forEach((s) => { s.id ||= uid(); });
-      const copy = JSON.parse(JSON.stringify(data));
+      const copy = copyPage(data);
       const tpl = tree.templates?.find((t) => t.id === id);
       if (tpl) { tpl.edited = Date.now(); Library.forget(id); saveTree(); }
-      serial(async () => { await Sync.trackPage(id, await Store.get('page:' + id), copy); await Store.set('page:' + id, copy); thumbStale(id); Log.debug(`Saved page: ${copy.items.length} item(s)`, 'editor'); });
+      serial(async () => { await Sync.trackPage(id, await Store.get('page:' + id), copy); await Store.set('page:' + id, copy); thumbStale(id, copy); Log.debug(`Saved page: ${copy.items.length} item(s)`, 'editor'); });
     }
     return chain;
   }
   const saveTree = () => { keepPrefs(); serial(async () => { await Store.set('tree', tree); await Sync.trackTree(tree); }); };
-  Ink.hooks.change = () => { ObjectPanel.refresh(); dirty = [openId, Ink.page]; clearTimeout(timer); timer = setTimeout(idleFlush, 1200); };
+  Ink.hooks.change = () => { ObjectPanel.refresh(); dirty = [openId, Ink.page]; since ||= Date.now(); clearTimeout(timer); timer = setTimeout(idleFlush, Math.max(0, Math.min(2000, since + 20000 - Date.now()))); };
   Ink.hooks.draft = (data) => { dirty = [openId, data]; clearTimeout(timer); timer = setTimeout(flush, 500); };
-  function idleFlush() { if (Ink.busy) timer = setTimeout(idleFlush, 600); else flush(); }
+  // Waits for a pause in writing, but never leaves work unsaved for much more than 20 seconds.
+  function idleFlush() { if (Ink.busy || (Ink.writing && Date.now() - since < 20000)) timer = setTimeout(idleFlush, 400); else flush(); }
   addEventListener('pagehide', () => { Ink.finishText(); flush().then(Sync.flush); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { Ink.finishText(); flush().then(Sync.flush); window.desktop?.flush(); } });
   navigator.storage?.persist?.();
@@ -107,13 +111,14 @@
     const id = note.dataset.page;
     if (!previews.has(id)) {
       const data = await Store.get('page:' + id);
-      previews.set(id, (data?.items || []).filter((s) => s.t === 'text').map((s) => s.s).join(' ').replace(/\s+/g, ' ').trim().slice(0, 80));
+      previews.set(id, previewOf(data));
     }
     note.textContent = previews.get(id) || 'No additional text';
   }
   const watcher = new IntersectionObserver((list) => list.forEach((e) => { if (e.isIntersecting) { watcher.unobserve(e.target); drawPreview(e.target); } }));
-  function thumbStale(id) {
-    previews.delete(id);
+  const previewOf = (data) => (data?.items || []).filter((s) => s.t === 'text').map((s) => s.s).join(' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  function thumbStale(id, data) { // with the saved data at hand, the page is not read back from storage
+    if (data) previews.set(id, previewOf(data)); else previews.delete(id);
     document.querySelectorAll(`em[data-page="${CSS.escape(id)}"]`).forEach(drawPreview);
   }
 

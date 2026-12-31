@@ -215,7 +215,8 @@ const ObjectPanel = (() => {
   function refresh(force) {
     if (!host) return;
     if (force) { clearTimeout(timer); timer = 0; return draw(true); }
-    timer ||= setTimeout(() => { timer = 0; draw(); }, 150);
+    const later = () => { if (Ink.writing) timer = setTimeout(later, 500); else { timer = 0; draw(); } };
+    timer ||= setTimeout(later, 150);
   }
   function setOpen(value, keep) {
     open = value; $('objs').classList.toggle('shut', !open); $('objs').inert = !open; $('objToggle').classList.toggle('on', open);

@@ -3,6 +3,14 @@ const Ink = (() => {
   const stage = document.getElementById('stage'), base = document.getElementById('base'), live = document.getElementById('live');
   const textLayer = document.getElementById('textLayer');
   const bg = base.getContext('2d', { alpha: false }), fg = live.getContext('2d', { desynchronized: false });
+  // A third layer holds the short predicted end of the stroke, which is wiped and redrawn on every sample.
+  const tip = document.createElement('canvas'); tip.style.pointerEvents = 'none'; live.after(tip);
+  const tg = tip.getContext('2d');
+  let ahead = null, seen = null; // ahead: screen area the tip covers; seen: the previous pen sample
+  function clearTip() {
+    if (!ahead) return;
+    tg.setTransform(1, 0, 0, 1, 0, 0); tg.clearRect(...ahead); ahead = null;
+  }
   const settings = { tool: 'pen', color: '#1b1b1f', size: { pen: 3, hl: 20, eraser: 14, text: 20 }, eraseMode: 'stroke', finger: false };
   // Pen pressure is a choice of this device, because every pen and tablet feels different.
   settings.pen = { on: true, strength: 100, feel: 0 };
@@ -12,9 +20,10 @@ const Ink = (() => {
   let undo = [], redo = [], selection = [];
   let action = null; // the pen or mouse gesture in progress
   const touches = new Map();
-  let lastPen = 0, editing = null, frame = 0;
+  let lastInk = 0; // when the last stroke or gesture started or ended
+  let lastPen = 0, lastHover = 0, editing = null, frame = 0;
   let penDown = false, penUsed = false, gesture = null; // gesture: where the view was when fingers landed
-  // True while the pen is writing, hovering or has only just lifted: every finger and palm is ignored.
+  // True while the pen is writing or has only just lifted: every finger and palm is ignored.
   const penBusy = () => penDown || Date.now() - lastPen < 900;
   const capture = (id) => { try { stage.setPointerCapture(id); } catch { /* the pointer already ended */ } };
   const hooks = { change() {}, state() {}, header() {}, draft() {}, removed() {} };
@@ -245,7 +254,7 @@ const Ink = (() => {
     return { x: a.x + len * Math.cos(snap), y: a.y + len * Math.sin(snap) };
   }
   const invalidate = () => { if (!frame) frame = requestAnimationFrame(render); };
-  const clearLive = () => { fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, live.width, live.height); };
+  const clearLive = () => { clearTip(); fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, live.width, live.height); };
   const union = (list) => list.map(bounds).reduce((a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }));
 
   // Scroll bars for an endless page: the range covers the ink plus some room past where you are,
@@ -794,7 +803,7 @@ const Ink = (() => {
     if (e.pointerType === 'pen' && (e.buttons & 32 || e.button === 5)) tool = 'eraser'; // tablet eraser end
     if (e.button === 1 || space) tool = 'pan';
     rect = null; rect = stage.getBoundingClientRect();
-    action = { id: e.pointerId, tool };
+    action = { id: e.pointerId, tool }; lastInk = Date.now(); seen = null; clearTip();
     if (tool === 'text') { // a tap types, a drag moves the text under it (or the page)
       const was = !!editing;
       finishText();
@@ -826,13 +835,33 @@ const Ink = (() => {
       if (grab(pt)) { invalidate(); return; }
       selection = []; action.poly = [pt]; invalidate(); hooks.state(); animate(); return;
     }
-    selection = []; hooks.state();
+    if (selection.length) { selection = []; hooks.state(); } // nothing to update when starting an ordinary stroke
     if (tool === 'shape') { action.from = pt; action.shape = settings.shape; action.stroke = { t: 'pen', sh: 1, c: settings.color, w: settings.size.pen, p: [pt.x, pt.y, 0.5] }; }
     else {
       action.stroke = { t: tool, c: settings.color, w: settings.size[tool], p: [pt.x, pt.y, pressure(e)] };
       if (settings.ruler) { action.from = pt; action.shape = 'line'; action.stroke.sh = 1; }
     }
     clearLive(); setTransform(fg); drawStroke(fg, action.stroke);
+  }
+
+  // Safari shows ink a few frames late. This runs the line on to where the pen is about to be.
+  function drawTip(s, e) {
+    clearTip();
+    const at = action.raw, n = s.p.length, last = seen; seen = { x: at.x, y: at.y, t: e.timeStamp };
+    if (e.pointerType === 'mouse' || s.c === 'rainbow') return;
+    let next = (e.getPredictedEvents?.() || []).slice(0, 3).map(world);
+    if (!next.length && last && e.timeStamp > last.t) { // no prediction from the browser: carry the speed on
+      const k = Math.min(2, 16 / (e.timeStamp - last.t));
+      let dx = (at.x - last.x) * k, dy = (at.y - last.y) * k;
+      const far = Math.hypot(dx, dy) * view.z, cut = far > 24 ? 24 / far : 1; // never more than 24 screen pixels
+      next = [{ x: at.x + dx * cut, y: at.y + dy * cut }];
+    }
+    const pts = [{ x: s.p[n - 3], y: s.p[n - 2] }, at, ...next], w = s.w * (0.35 + 1.3 * s.p[n - 1]);
+    setTransform(tg); tg.lineCap = tg.lineJoin = 'round'; tg.lineWidth = w; tg.strokeStyle = shown(s.c);
+    tg.beginPath(); pts.forEach((q, i) => tg[i ? 'lineTo' : 'moveTo'](q.x, q.y)); tg.stroke();
+    const k = dpr * view.z, m = w * k + 4, xs = pts.map((q) => (q.x - view.x) * k), ys = pts.map((q) => (q.y - view.y) * k);
+    const x = Math.min(...xs) - m, y = Math.min(...ys) - m;
+    ahead = [x, y, Math.max(...xs) + m - x, Math.max(...ys) + m - y];
   }
 
   function move(e) {
@@ -868,16 +897,16 @@ const Ink = (() => {
       for (const ev of events) {
         const raw = world(ev), n = s.p.length;
         // Light stabiliser: removes hand and digitiser jitter without a visible lag.
-        const k = ev.pointerType === 'mouse' ? 0.55 : 0.72, f = action.f || { x: s.p[0], y: s.p[1] };
+        const k = ev.pointerType === 'mouse' ? 0.55 : 0.9, f = action.f || { x: s.p[0], y: s.p[1] };
         const pt = { x: f.x + (raw.x - f.x) * k, y: f.y + (raw.y - f.y) * k };
         action.f = pt; action.raw = raw;
         if (Math.hypot(pt.x - s.p[n - 3], pt.y - s.p[n - 2]) * view.z < 0.4) continue;
         const pr = s.p[n - 1] * 0.5 + pressure(ev) * 0.5; // steadies tablet pressure
         s.p.push(Math.round(pt.x * 100) / 100, Math.round(pt.y * 100) / 100, Math.round(pr * 1000) / 1000);
       }
-      if (s.p.length / 3 === before) return;
-      if (s.t === 'hl') { clearLive(); setTransform(fg); drawStroke(fg, s); }
-      else { setTransform(fg); drawStroke(fg, s, before); }
+      if (s.t === 'hl') { if (s.p.length / 3 > before) { clearLive(); setTransform(fg); drawStroke(fg, s); } return; }
+      if (s.p.length / 3 > before) { setTransform(fg); drawStroke(fg, s, before); }
+      drawTip(s, e);
       return;
     }
     const pt = world(e);
@@ -895,6 +924,7 @@ const Ink = (() => {
   function end() {
     const a = action; action = null;
     if (!a) return;
+    lastInk = Date.now();
     if (a.text) {
       const t = a.text; rect = null;
       if (t.moved) { if (t.hit) commit({ move: [t.hit], dx: t.dx, dy: t.dy }); }
@@ -940,7 +970,7 @@ const Ink = (() => {
   // A palm that landed just before the pen must not leave the page moved or marked.
   function dropTouches() {
     if (action?.touch) { abort(action); if (action.removed?.length) { page.items = page.items.filter((s) => !action.added.includes(s)); page.items.push(...action.removed); } action = null; rect = null; clearLive(); }
-    if (gesture && Date.now() - gesture.t < 1500) { view = { ...gesture.view }; hooks.state(); }
+    if (gesture && (Date.now() - gesture.t < 1500 || (gesture.far || 0) < 60)) { view = { ...gesture.view }; hooks.state(); }
     touches.clear(); pinch = null; gesture = null; invalidate();
   }
   stage.addEventListener('pointerdown', (e) => {
@@ -953,7 +983,9 @@ const Ink = (() => {
       if (action) end(); // a lift that was never reported must not block the next stroke
     }
     if (e.pointerType === 'touch') {
-      if ((action && !action.touch) || penBusy() || Math.max(e.width, e.height) > 60) return; // palm
+      // A pen lift that Safari never reported must not leave fingers ignored for good.
+      if (penDown && Date.now() - lastPen > 10000) { penDown = false; if (action && !action.touch) end(); }
+      if ((action && !action.touch) || penBusy() || Math.max(e.width, e.height) > (penUsed ? 60 : 90)) return; // palm: stricter once a pen is in use
     }
     if (!touches.size && doubleTap(e)) return;
     if (e.pointerType === 'touch') {
@@ -979,16 +1011,17 @@ const Ink = (() => {
   const freehand = (e) => action?.stroke && !action.shape && !action.touch && e.pointerId === action.id;
   if (rawInput) stage.addEventListener('pointerrawupdate', (e) => { if (freehand(e)) move(e); });
   stage.addEventListener('pointermove', (e) => {
-    if (rawInput && freehand(e)) { if (e.pointerType === 'pen') lastPen = Date.now(); cursor(e); return; }
-    if (e.pointerType === 'pen') lastPen = Date.now();
+    if (rawInput && freehand(e)) { if (e.pointerType === 'pen' && e.buttons) lastPen = Date.now(); cursor(e); return; }
+    if (e.pointerType === 'pen') { if (e.buttons) lastPen = Date.now(); else lastHover = Date.now(); } // hovering does not block fingers
     cursor(e);
     if (touches.has(e.pointerId)) {
       const t = touches.get(e.pointerId);
       t.x = e.clientX; t.y = e.clientY;
+      if (gesture) gesture.far = Math.max(gesture.far || 0, Math.hypot(t.x - t.sx, t.y - t.sy));
       if (action?.touch) return move(e);
       if (!pinch) return;
       if (penUsed && !gesture?.moving) {
-        if (Math.hypot(t.x - t.sx, t.y - t.sy) < 14) return;
+        if (Math.hypot(t.x - t.sx, t.y - t.sy) < (Date.now() - lastHover < 500 ? 40 : 14)) return;
         if (gesture) gesture.moving = true;
         pinch = pinchState(); return;
       }
@@ -1019,6 +1052,12 @@ const Ink = (() => {
   stage.addEventListener('pointerup', up);
   stage.addEventListener('pointerup', (e) => cursor(e));
   stage.addEventListener('pointercancel', up);
+  // The same for a finger: once none is left on the screen, forget any whose lift went missing.
+  for (const name of ['touchend', 'touchcancel']) document.addEventListener(name, (e) => {
+    if ([...e.touches].some((t) => t.touchType !== 'stylus') || !touches.size) return;
+    if (action?.touch) end();
+    touches.clear(); pinch = null;
+  }, true);
 
   // ---- the ink dot that replaces the mouse pointer ----
   const dot = document.createElement('div'); dot.id = 'inkDot'; dot.hidden = true; stage.append(dot);
@@ -1043,8 +1082,12 @@ const Ink = (() => {
     }
     return tool === 'select' && page.items.some((s) => s.t !== 'obj' && near(s, pt, 6 / view.z)) ? 'move' : idle;
   }
+  // iPad and iPhone (iPadOS calls itself a Mac): no dot under the Pencil, hovering or writing.
+  const applePencil = /iPad|iPhone|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
   function cursor(e) {
-    if (e) hover = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY, eraser: e.pointerType === 'pen' && !!(e.buttons & 32) };
+    // While a pen or finger is writing, the dot is not needed, and placing it forces a layout on every sample.
+    if (action?.stroke && e && e.pointerType !== 'mouse') { if (!dot.hidden) dot.hidden = true; hover = null; return; }
+    if (e) hover = e.pointerType === 'touch' || (applePencil && e.pointerType === 'pen') ? null : { x: e.clientX, y: e.clientY, eraser: e.pointerType === 'pen' && !!(e.buttons & 32) };
     const tool = hover?.eraser ? 'eraser' : settings.tool, on = INKING.includes(tool) && !space;
     stage.classList.toggle('inking', on);
     stage.style.cursor = on ? '' : pointerFor(tool);
@@ -1093,7 +1136,8 @@ const Ink = (() => {
 
   new ResizeObserver(() => {
     W = stage.clientWidth || 1; H = stage.clientHeight || 1; dpr = window.devicePixelRatio || 1;
-    for (const c of [base, live]) { // one canvas pixel per screen pixel, never resampled
+    ahead = null;
+    for (const c of [base, live, tip]) { // one canvas pixel per screen pixel, never resampled
       c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
       c.style.width = `${c.width / dpr}px`; c.style.height = `${c.height / dpr}px`;
     }
@@ -1108,6 +1152,8 @@ const Ink = (() => {
     get canRedo() { return redo.length > 0; },
     get selected() { return selection.length; },
     get busy() { return !!action; },
+    // True while writing, including the short gaps between letters and words.
+    get writing() { return !!action || Date.now() - lastInk < 1800; },
     load(data, info) {
       stopMotion();
       finishText(); action = null; fx = null; page = data; header = info || {}; undo = []; redo = []; selection = [];
