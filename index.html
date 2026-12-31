@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://*.firebaseio.com https://*.firebasedatabase.app; worker-src 'self'">
+  <title>Ink Notes</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="settings.css">
+  <link rel="stylesheet" href="motion.css">
+  <link rel="stylesheet" href="ipad.css">
+  <link rel="stylesheet" href="sidebar.css">
+  <link rel="stylesheet" href="manager.css">
+  <link rel="icon" href="assets/icon.png">
+  <link rel="apple-touch-icon" href="assets/icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+</head>
+<body>
+  <header id="titlebar">
+    <div class="bar1">
+      <div id="brand"><button id="searchBtn" class="round" data-icon="search" title="Search pages"></button><input id="search" type="search" placeholder="Search pages" autocomplete="off"><span id="winTitle">Ink Notes</span></div>
+      <nav id="rtabs"><button type="button" data-rtab="home">Home</button><button type="button" data-rtab="insert">Insert</button><button type="button" data-rtab="draw" class="on">Draw</button><button type="button" data-rtab="view">View</button><button type="button" data-rtab="objects">Objects</button><button type="button" data-rtab="sheet">Sheet</button><button type="button" data-rtab="manager">Manager</button></nav>
+      <div id="actions"><div class="pill"><button id="devchip" type="button" title="Connected devices" hidden></button><button id="sync" data-icon="sync" title="Sync"><small id="syncState">Sync</small></button><button id="export" data-icon="share" title="Export, import and backup"></button><button id="settingsBtn" data-icon="gear" title="Settings"></button><button id="more" data-icon="more" title="More"></button><button id="toggleNav" data-icon="expand" title="Show or hide notebooks"></button></div></div>
+    </div>
+    <div class="bar2">
+      <div id="history"><button id="undo" data-icon="undo" title="Undo (Ctrl+Z)"></button><button id="redo" data-icon="redo" title="Redo (Ctrl+Y)"></button></div>
+      <div id="dock" data-on="draw"><div class="rrow" data-tab="manager" hidden></div><div class="rrow" data-tab="home" hidden><div class="seg" role="group" aria-label="Create"><button type="button" data-run="page" data-icon="page" title="New page" aria-label="New page">New page</button><button type="button" data-run="section" data-icon="section" title="New section" aria-label="New section">New section</button></div><div class="seg" role="group" aria-label="Edit"><button type="button" data-run="text" data-icon="text" title="Text" aria-label="Text" class="ico-only"></button><button type="button" data-run="selectAll" data-icon="select" title="Select all" aria-label="Select all" class="ico-only"></button><button type="button" data-run="paste" data-icon="clipboard" title="Paste" aria-label="Paste" class="ico-only"></button></div><div class="seg" role="group" aria-label="Import"><button type="button" data-run="import" data-icon="onenoteIn" title="Import from OneNote" aria-label="Import from OneNote" class="ico-only"></button></div></div><div class="rrow" data-tab="insert" hidden><div class="seg" role="group" aria-label="Library"><button id="template" data-icon="paper" title="Templates">Templates</button><button id="sheetBtn" data-icon="table" title="This page’s sheet">Sheet</button></div><div class="seg" role="group" aria-label="Canvas"><button type="button" data-run="space" data-icon="space" title="Insert space" aria-label="Insert space" class="ico-only"></button><button type="button" data-run="shapes" data-icon="shapes" title="Shapes" aria-label="Shapes" class="ico-only"></button></div><div class="seg" role="group" aria-label="Files"><button type="button" data-run="file" data-icon="open" title="OneNote file" aria-label="OneNote file">OneNote file</button></div></div><div class="rrow" data-tab="view" hidden><div class="seg" role="group" aria-label="Zoom"><button type="button" data-run="zoomOut" data-icon="zoomOut" title="Zoom out" aria-label="Zoom out" class="ico-only"></button><button type="button" id="zoom" data-run="zoom100" title="Reset zoom">100%</button><button type="button" data-run="zoomIn" data-icon="zoom" title="Zoom in" aria-label="Zoom in" class="ico-only"></button><button type="button" data-run="defaultView" title="Normal size, back to the top of the page">Default view</button></div><div class="seg" role="group" aria-label="Layout"><button type="button" data-run="nav" data-icon="sidebar" title="Sidebar" aria-label="Sidebar" class="ico-only"></button><button type="button" data-run="theme" data-icon="moon" title="Light or dark" aria-label="Light or dark" class="ico-only"></button></div><div class="seg" role="group" aria-label="App"><button type="button" data-run="logs" data-icon="list" title="Activity log" aria-label="Activity log" class="ico-only"></button><button type="button" data-run="settings" data-icon="gear" title="Settings" aria-label="Settings" class="ico-only"></button></div></div><div class="rrow" data-tab="objects" hidden></div><div class="rrow" data-tab="sheet" hidden></div><div id="tools"><div class="grp" role="group" aria-label="Select and type"><div><button data-tool="text" data-icon="text" title="Text (T)"></button><button data-tool="lasso" data-icon="lasso" title="Lasso (L)"></button><button data-tool="space" data-icon="space" title="Insert space"></button><button data-tool="select" data-icon="select" title="Select and move (S)"></button><button data-tool="pan" data-icon="pan" title="Pan (V)"></button></div></div><div class="grp" role="group" aria-label="Pens"><div><span id="penRow"></span><button id="addPen" data-icon="plus" title="Add a pen"></button></div></div><div class="grp" role="group" aria-label="Draw and input"><div><button id="shapes" data-tool="shape" data-icon="shapes" title="Shapes"></button><button id="ruler" data-icon="ruler" title="Straight lines"></button><button id="finger" data-icon="finger" title="Draw with a finger"></button></div></div></div>
+    </div>
+  </header>
+  <main>
+  <aside id="nav" data-depth="3">
+      <div id="books">
+        <div class="navhead"><img src="assets/icon.png" alt=""><b>Ink Notes</b></div>
+        <button type="button" id="recentBtn" data-icon="clock">Recent notes</button>
+        <div id="bookList" class="scroll"></div>
+        <button type="button" class="plus" id="trashBtn">Trash</button>
+        <div class="navfoot"><button type="button" id="newBook" data-icon="add">Notebook</button></div>
+      </div>
+      <div id="cols">
+        <div class="navhead"><button type="button" id="navBack" data-icon="back" title="Show or hide notebooks"></button><b id="colTitle"></b><button type="button" id="bookDots" data-icon="more" title="Notebook options"></button><button type="button" id="objToggle" data-icon="table" title="Show or hide objects"></button></div>
+        <div class="colrow">
+          <div id="sections"><div id="tabs" class="scroll"></div><div class="navfoot"><button type="button" id="newSec" data-icon="add">Section</button><button type="button" id="newGroup" data-icon="folder" title="New section group"></button></div></div>
+          <nav id="pages"><div id="labelBar" hidden><h5>Filter by label <button type="button" id="manageMeta">Manage</button></h5><div id="labelChips"></div></div><div class="scroll" id="pageList"></div><span id="pageCount" hidden></span><div class="navfoot"><button type="button" id="newPage" data-icon="add">Page</button></div></nav>
+          <section id="objs" class="slide-col shut" aria-label="Objects on this page" inert><div class="obj-head"><div class="obj-title"><b>Objects</b><small id="objCount"></small><button type="button" id="objClear" hidden>Clear filters</button><button type="button" id="objClose">Close</button></div></div><div id="objList" class="scroll"></div></section>
+        </div>
+      </div>
+    </aside>
+    <div id="logs" class="sh logs-page" hidden>
+      <div class="logs-head"><h2>Activity log</h2><p>Everything the app did, kept for the retention period you choose</p><button id="logs-close" type="button">Close</button></div>
+      <div class="logs-card-shell" id="logs-shell">
+        <div class="logs-bar">
+          <div class="logs-title"><span class="logs-dot" id="logs-dot"></span><b>Activity log</b><small id="logs-status">Loading…</small></div>
+          <div class="logs-levels" role="group" aria-label="Filter by severity">
+            <button type="button" class="on" data-log-level="all"><i class="d all"></i>All</button>
+            <button type="button" data-log-level="DEBUG"><i class="d debug"></i>Debug</button>
+            <button type="button" data-log-level="INFO"><i class="d info"></i>Info</button>
+            <button type="button" data-log-level="WARN"><i class="d warn"></i>Warnings</button>
+            <button type="button" data-log-level="ERROR"><i class="d error"></i>Errors</button>
+          </div>
+          <div class="logs-pick-wrap">
+            <button id="logs-pick" class="logs-source-label logs-pick" type="button" aria-haspopup="true" aria-expanded="false" title="Choose which categories and sources to show"><span data-ic="group" data-size="15"></span><b id="logs-pick-label">Showing all</b><span class="logs-pick-chev" aria-hidden="true"></span></button>
+            <div id="logs-pick-pop" class="logs-pick-pop" hidden role="dialog" aria-label="Filter log view"></div>
+          </div>
+          <input id="logs-search" type="search" placeholder="Filter text or /regex/" aria-label="Filter log text">
+          <label class="logs-lines-label">Show
+            <select id="logs-limit" aria-label="Log scale (number of lines)">
+              <option value="1000" selected>1k</option><option value="10000">10k</option><option value="100000">100k</option><option value="1000000">1M</option>
+            </select>
+            lines
+          </label>
+          <button id="logs-follow" type="button" class="logs-follow on" aria-pressed="true" title="Follow new log entries"><span data-ic="dl" data-size="15"></span>Follow</button>
+          <span class="sp"></span>
+          <button id="logs-copy" class="logs-icon" type="button" title="Copy visible log" aria-label="Copy visible log"><span data-ic="copy" data-size="17"></span></button>
+          <button id="logs-trash" class="logs-icon" type="button" title="Clear log" aria-label="Clear log"><span data-ic="trash" data-size="17"></span></button>
+          <button id="logs-more" class="logs-icon" type="button" title="More" aria-label="More log options" aria-haspopup="true" aria-expanded="false"><span data-ic="more" data-size="17"></span></button>
+        </div>
+        <div class="logs-table">
+          <div class="logs-columns"><label class="logs-check" title="Select all visible lines"><input type="checkbox" id="logs-checkall" aria-label="Select all visible log lines"></label><span>#</span><span>Time</span><span>Level</span><span>Category</span><span>Message</span></div>
+          <div id="logs-entries" class="logs-entries" role="log" aria-live="off"></div>
+        </div>
+        <div class="logs-foot"><span id="logs-count"></span><div id="logs-selbar" class="logs-selbar" hidden></div><span class="sp"></span><button id="logs-wizard" type="button" class="logs-wizard"><span data-ic="wand" data-size="15"></span>Logging settings</button></div>
+        <div id="logs-menu" class="logs-menu" hidden>
+          <section class="logs-sec"><h3><span data-ic="tune" data-size="14"></span>View</h3>
+            <div class="logs-view-tabs" role="group" aria-label="Log view">
+              <button type="button" class="on" data-log-mode="all" title="Everything except routine background pings">Everything</button>
+              <button type="button" data-log-mode="audit" title="What you did: saves, edits, deletes, settings, notebook changes">Audit</button>
+              <button type="button" data-log-mode="sync" title="Sync runs that changed notes">Sync</button>
+              <button type="button" data-log-mode="problem" title="Warnings and errors">Problems</button>
+              <button type="button" data-log-mode="ping" title="Background pings, refreshes and up-to-date checks">Pings</button>
+              <button type="button" data-log-mode="system" title="App start-up and internal messages">System</button>
+            </div>
+            <div class="logs-range-label" id="logs-range" role="group" aria-label="Log time range"><span class="logs-sub">Time range</span>
+              <div class="logs-range-chips">
+                <button type="button" class="on" data-log-range="all">All time</button><button type="button" data-log-range="15m">15 min</button><button type="button" data-log-range="1h">1 hour</button>
+                <button type="button" data-log-range="24h">24 hours</button><button type="button" data-log-range="7d">7 days</button><button type="button" data-log-range="30d">30 days</button>
+              </div>
+            </div>
+          </section>
+          <section class="logs-sec"><h3><span data-ic="term" data-size="14"></span>Actions</h3>
+            <h4>Entries</h4>
+            <div class="logs-action-pair"><button id="logs-fold" type="button"><span data-ic="fold" data-size="14"></span>Fold all</button><button id="logs-unfold" type="button"><span data-ic="unfold" data-size="14"></span>Unfold all</button></div>
+            <h4>Copy and export</h4>
+            <button id="logs-copy2" class="logs-action" type="button"><span data-ic="copy" data-size="15"></span>Copy visible log</button>
+            <div class="logs-export"><span data-ic="dl" data-size="15"></span><span class="lbl">Export as</span><button type="button" data-log-export="log">.log</button><button type="button" data-log-export="jsonl">.jsonl</button></div>
+            <h4>Display</h4>
+            <button id="logs-fullscreen" class="logs-action" type="button"><span data-ic="expand" data-size="15"></span><span id="logs-fs-label">Full screen</span></button>
+            <h4>Logging</h4>
+            <button id="logs-wizard2" class="logs-action" type="button"><span data-ic="wand" data-size="15"></span>Logging settings…</button>
+            <button id="logs-folder" data-desktop hidden class="logs-action" type="button"><span data-ic="folder" data-size="15"></span>Open log folder</button>
+          </section>
+          <button id="logs-clear" class="logs-clear" type="button"><span data-ic="trash" data-size="15"></span>Clear log</button>
+        </div>
+      </div>
+    </div>
+    <div id="work">
+      <button type="button" id="navOpen" data-icon="back" title="Show notebooks"></button>
+    <section id="stage">
+      <canvas id="base"></canvas><canvas id="live"></canvas>
+      <div id="textLayer"></div>
+      <div id="empty" hidden>Add a section, then a page.</div>
+    </section>
+      <div class="float" id="tplbar" hidden><b></b><button type="button" id="tplCancel">Cancel</button><button type="button" id="tplNext">Next</button><button type="button" id="tplDone" class="primary">OK</button></div>
+      
+      <div class="float" id="selTools" role="toolbar" aria-label="Selection" hidden><button id="selObj" title="Make object" aria-label="Make object" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg></button><button id="selSplit" title="Split into rows or columns" aria-label="Split into rows or columns" aria-haspopup="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 12h16M12 4v16"/></svg><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg></button><span class="sep"></span><button id="selColor" class="icon" title="Recolour" aria-label="Recolour" aria-haspopup="menu"><i class="wheel"></i></button><button id="selDup" class="icon" title="Duplicate" aria-label="Duplicate"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A1.5 1.5 0 0 0 13.500 4H6a2 2 0 0 0-2 2v7.500A1.500 1.500 0 0 0 5.500 15"/></svg></button><button id="selDel" class="icon" title="Delete (Del)" aria-label="Delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button></div>
+      </div>
+  </main>
+  <dialog id="cfgDlg" class="sh"><div class="sd"><nav class="sd-nav" id="sdnav"><h2>Settings</h2><button type="button" data-tab="conn" class="on"><span data-ic="link"></span>Connection</button><button type="button" data-tab="view"><span data-ic="tune"></span>Appearance &amp; input</button><button type="button" data-tab="tray" hidden><span data-ic="tune"></span>Startup &amp; tray</button><button type="button" data-tab="storage"><span data-ic="file"></span>Storage &amp; logs</button><button type="button" data-tab="keys"><span data-ic="keys"></span>Shortcuts</button><button type="button" data-tab="history"><span data-ic="file"></span>Sync history</button><button type="button" data-tab="update" hidden><span data-ic="dl"></span>Software update</button></nav><div class="sd-main"><section class="sd-pane on" data-pane="conn"><div class="sd-h"><h3>Connection</h3><p>Ink Notes syncs through your own Google Drive using an Apps Script web app.</p></div><div class="sd-status" id="sdstatus"><span class="pulse-dot"></span><span id="sdstatus-t"></span></div>
+<div class="sd-card">
+  <div class="sd-field"><label class="fld" for="o_device">This device's name</label><input id="o_device" maxlength="24" autocomplete="off" placeholder="PC, Laptop, Phone…"><small class="hint">Shown in the device lists, so you can tell your devices apart</small></div>
+  <div class="sd-field"><label class="fld" for="url">Web app link</label><input id="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false"></div>
+  <div class="sd-field"><label class="fld" for="pw">Web app password</label><div class="pw-wrap"><input id="pw" type="password" autocomplete="off"><button id="pw-toggle" type="button">Show</button></div></div>
+</div>
+<div class="sd-group">Realtime database (optional)</div>
+<div class="sd-card">
+  <div class="sd-field"><label class="fld" for="rturl">Realtime database link</label><input id="rturl" placeholder="https://your-project-default-rtdb.firebaseio.com" autocomplete="off" spellcheck="false"></div>
+  <div class="sd-field"><label class="fld" for="rtsecret">Realtime database password</label><input id="rtsecret" type="password" autocomplete="off" placeholder="Choose any password"></div>
+  <label class="sw"><span><b>Same as web app password</b><small>Use the web app password for the realtime database too</small></span><input type="checkbox" id="rtsame"><i></i></label>
+  <div class="sd-row"><span><b id="rtstatus-t">Not set up</b><small>Updates every device within seconds. In Firebase, add a node named <b>channel</b> whose value is this password. Leave the link empty to turn it off.</small></span></div>
+</div>
+<div class="sd-group">Security</div>
+<div class="sd-card"><div class="sd-row"><span><b>E-mail code (MFA)</b><small id="mfa-s">Checking…</small></span><button id="mfa-out" class="ghostdanger" type="button">Sign out all devices</button></div></div>
+<div class="sd-card danger"><div class="sd-row"><span><b>Forget credentials</b><small>Removes the saved link and password from this device. Notes stay.</small></span><button type="button" id="dforget" class="ghostdanger">Forget</button></div></div></section>
+      <section class="sd-pane" data-pane="view"><div class="sd-h"><h3>Appearance &amp; input</h3><p>Choose how pages look and how you draw.</p></div><div class="sd-card"><label class="sw"><span><b>Light appearance</b><small>Light paper and interface</small></span><input type="checkbox" id="o_light"><i></i></label><label class="sw"><span><b>Draw with a finger</b><small>Otherwise a finger only moves the page</small></span><input type="checkbox" id="o_finger"><i></i></label></div>
+<div class="sd-group">Keyboard (synced)</div>
+<div class="sd-card"><div class="sd-field"><label class="fld" for="o_key">Open or close quick capture</label><input id="o_key" readonly autocomplete="off"><small class="hint">Click the box, then press the keys, for example Ctrl+Q</small></div></div>
+<div class="sd-group">Pen pressure (synced)</div>
+<div class="sd-card">
+  <label class="sw"><span><b>Pressure sensitivity</b><small>For Apple Pencil and graphic tablet pens</small></span><input type="checkbox" id="o_pen"><i></i></label>
+  <div class="sd-field"><label class="fld" for="o_strength">Width variation <output id="o_strength_v"></output></label><input type="range" id="o_strength" min="25" max="200" step="5"></div>
+  <div class="sd-field"><label class="fld" for="o_feel">Pen feel <output id="o_feel_v"></output></label><input type="range" id="o_feel" min="-100" max="100" step="10"><small class="hint">Left: a light touch is enough. Right: press harder for thick lines</small></div>
+  <div class="sd-field"><label class="fld" for="penPad">Try your pen <output id="penRead"></output></label><canvas id="penPad"></canvas><button type="button" id="penClear">Clear</button></div>
+</div></section><section class="sd-pane" data-pane="tray"><div class="sd-h"><h3>Startup &amp; tray</h3><p>Choose how Ink Notes starts and stays ready. This computer only.</p></div><div class="sd-group">Startup</div><div class="sd-card"><label class="sw"><span><b>Start with Windows</b><small>Opens Ink Notes when you sign in</small></span><input type="checkbox" id="o_startup"><i></i></label><label class="sw"><span><b>Start minimized</b><small>Starts straight in the system tray</small></span><input type="checkbox" id="o_startMin"><i></i></label><div class="sd-row"><span><b>Startup shortcut</b><small id="o_bg_s"></small></span><button type="button" id="o_bg_show">Show in Explorer</button></div></div><div class="sd-group">System tray</div><div class="sd-card"><label class="sw"><span><b>Minimize to tray</b><small>The minimize button hides the window</small></span><input type="checkbox" id="o_minTray"><i></i></label><label class="sw"><span><b>Close to tray</b><small>The close button keeps Ink Notes running</small></span><input type="checkbox" id="o_closeTray"><i></i></label><label class="sw"><span><b>Tray icon opens quick capture</b><small>Right-click the icon to open the full app or quit</small></span><input type="checkbox" id="o_trayQuick"><i></i></label><div class="sd-row"><span><b>Keep tray icon visible</b><small>Turn on Ink Notes under Other system tray icons</small></span><button type="button" id="o_taskbar">Taskbar settings</button></div></div><div class="sd-group">Quick capture</div><div class="sd-card"><label class="sw"><span><b>Use the shortcut in any app</b><small>Opens or closes quick capture from anywhere in Windows</small></span><input type="checkbox" id="o_globalKey"><i></i></label></div><div id="o_keyslot"></div></section><section class="sd-pane" data-pane="storage"><div class="sd-h"><h3>Storage &amp; logs</h3><p>Choose how long Ink Notes keeps local diagnostic logs. Logs stay on this device and are grouped by day.</p></div><div class="sd-card"><div class="sd-field"><label class="fld" for="log_retention">Keep local logs</label><select id="log_retention"><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="0">Keep indefinitely</option></select></div><div class="sd-row"><span><b>Application log viewer</b><small>Filter, inspect, copy or export local diagnostic logs</small></span><button id="open-logs" type="button">Open log viewer</button></div></div></section><section class="sd-pane" data-pane="keys"><div class="sd-h"><h3>Shortcuts</h3><p>Handy keys while the window is focused.</p></div><div class="sd-card keys"><div class="sd-row"><b>Pen / highlighter / eraser</b><span><kbd>P</kbd><kbd>H</kbd><kbd>E</kbd></span></div><div class="sd-row"><b>Lasso / select / text / pan</b><span><kbd>L</kbd><kbd>S</kbd><kbd>T</kbd><kbd>V</kbd></span></div><div class="sd-row"><b>Undo</b><span><kbd>Ctrl</kbd><kbd>Z</kbd></span></div><div class="sd-row"><b>Redo</b><span><kbd>Ctrl</kbd><kbd>Y</kbd></span></div><div class="sd-row"><b>Delete selection</b><span><kbd>Delete</kbd></span></div><div class="sd-row"><b>Open settings</b><span><kbd>Ctrl</kbd><kbd>,</kbd></span></div></div></section><section class="sd-pane" data-pane="history"><div class="sd-h"><h3>Sync history</h3><p>The last 200 syncs and errors on this device.</p></div><div class="sd-card"><div class="sd-field"><label class="fld" for="h_cat">Show</label><select id="h_cat"><option value="">Everything</option><option value="settings">Settings</option><option value="list">Notebooks and sections</option><option value="page">Pages</option><option value="error">Problems</option></select></div></div><div class="sd-card keys" id="h_list"></div></section><section class="sd-pane" data-pane="update"><div class="sd-h"><h3>Software update</h3><p>Get the newest version of the web app. Your notes and settings stay on this device.</p></div><div class="sd-card"><div class="sd-row"><span><b id="o_version">Version unknown</b><small id="o_update_s" role="status">Needs an internet connection. The app reloads when it is done.</small></span><button type="button" id="o_update">Update now</button></div></div></section></div></div><footer class="sd-foot"><button type="button" id="dx">Cancel</button><button type="button" class="pri" id="ds">Save</button></footer></dialog>
+  <dialog id="tplDlg"></dialog>
+  <dialog id="moreDlg"><header><form method="dialog"><button>Cancel</button></form><h3>Open More Notebooks</h3></header><div class="more-list"></div></dialog>
+  <dialog id="syncPanel"></dialog>
+  <div id="lockscreen" class="sh lockscreen" hidden><div class="lock-card"><div class="lock-ic">🔒</div><h2>Ink Notes is locked</h2><p id="lock-hint">Enter the code we e-mail you to continue.</p><button id="lock-go" class="pri" type="button">Enter code</button><button id="lock-set" type="button">Settings</button></div></div>
+  <dialog id="mfa" class="sh mfa" aria-labelledby="mfa-h">
+    <h2 id="mfa-h">Verify it's you</h2><p class="hint" id="mfa-m">Sending code…</p>
+    <input id="mfa-i" class="mfa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="6-digit code">
+    <div class="mfa-time" id="mfa-time" hidden><div class="mfa-bar"><i id="mfa-bar"></i></div><span id="mfa-left"></span></div>
+    <p class="hint mfa-err" id="mfa-e" role="alert"></p>
+    <div class="row end"><button id="mfa-re" type="button">Send a new code</button><button id="mfa-x" type="button">Later</button><button id="mfa-ok" class="pri" type="button">Verify</button></div>
+    <p class="hint">You only do this once on this device. It is remembered afterwards.</p>
+  </dialog>
+  <div id="printArea"></div>
+  <div id="busy" hidden></div>
+  <div id="menu" hidden></div>
+  <div id="pop" hidden></div>
+  <dialog id="dlg"><form method="dialog"><p></p><input><div><button value="no">Cancel</button><button value="ok" class="primary">OK</button></div></form></dialog>
+  <input type="file" id="importFile" accept=".json,application/json" hidden>
+  <script src="redact.js"></script>
+  <script src="log.js"></script>
+  <script src="icons.js"></script>
+  <script src="store.js"></script>
+  <script src="mirror.js"></script>
+  <script src="templates.js"></script>
+  <script src="rename.js"></script>
+  <script src="listbar.js"></script>
+  <script src="rowkit.js"></script>
+  <script src="preview.js"></script>
+  <script src="ink.js"></script>
+  <script src="headeredit.js"></script>
+  <script src="sync.js"></script>
+  <script src="meta.js"></script>
+  <script src="object-node.js"></script>
+  <script src="inbox.js"></script>
+  <script src="sheet.js"></script>
+  <script src="manager.js"></script>
+  <script src="onenote.js"></script>
+  <script src="library.js"></script>
+  <script src="organize.js"></script>
+  <script src="logs.js"></script>
+  <script src="account.js"></script>
+  <script src="ctx.js"></script>
+  <script src="objects.js"></script>
+  <script src="trash.js"></script>
+  <script src="undo.js"></script>
+  <script src="update.js"></script>
+  <script src="app.js"></script>
+  <script src="detect.js"></script>
+</body>
+</html>

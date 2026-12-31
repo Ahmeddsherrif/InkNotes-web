@@ -1,0 +1,236 @@
+// Manager view: every label and category in one full page. The sidebar shows what carries the chosen
+// one, or everything, so a label or category can be dragged (or added with +) onto any item.
+const Manager = (() => {
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
+  const btn = (textContent, onclick, className = '', title = '') => el('button', { type: 'button', textContent, onclick, className, title, ariaLabel: title || textContent });
+  const key = (n) => String(n).trim().toLowerCase();
+  const has = (list, name) => list.some((n) => key(n) === key(name));
+  const DRAG = 'text/x-inkmeta';
+  const WORD = { label: ['label', 'Labels'], category: ['category', 'Categories'] };
+  let host, box, side, main, grid, search, adder, tools, colourIn;
+  let kind = 'label', active = '', mode = 'tagged', sort = 'name', records = [], timer = 0, run = 0;
+  const selected = new Set(), open = new Set();
+
+  // ---------- data ----------
+  // Live notebooks, groups, sections and pages, with where each one is.
+  function nodes() {
+    const out = [];
+    for (const nb of host.tree().notebooks) {
+      out.push({ type: 'Notebook', id: nb.id, node: nb, name: nb.name, path: '', nb });
+      const trail = (gid) => { const names = []; for (let g = (nb.groups || []).find((x) => x.id === gid), i = 0; g && i < 50; g = nb.groups.find((x) => x.id === g.group), i++) names.unshift(g.name); return [nb.name, ...names].join(' › '); };
+      for (const g of nb.groups || []) out.push({ type: 'Section group', id: g.id, node: g, name: g.name, path: trail(g.group), nb });
+      for (const sec of nb.sections) {
+        const where = trail(sec.group);
+        out.push({ type: 'Section', id: sec.id, node: sec, name: sec.name, path: where, nb, sec });
+        for (const p of sec.pages) out.push({ type: 'Page', id: p.id, node: p, name: p.title || 'Untitled page', path: `${where} › ${sec.name}`, nb, sec, page: p });
+      }
+    }
+    return out;
+  }
+  // Objects and sheet rows on live pages.
+  function things(all = nodes()) {
+    const pages = new Map(all.filter((n) => n.page).map((n) => [n.id, n]));
+    return records.filter((r) => pages.has(r.pageId) && (r.obj.row || r.strokes.length)).map((r) => {
+      const at = pages.get(r.pageId), row = !!r.obj.row;
+      return { type: row ? 'Sheet row' : 'Object', id: r.obj.id, record: r, name: (row ? r.obj.f?.Name || `Row ${r.obj.n}` : r.obj.name) || 'Unnamed object', path: `${at.path} › ${at.name}`, nb: at.nb, sec: at.sec, page: at.page };
+    });
+  }
+  const templates = () => (host.tree().templates || []).map((t) => ({ type: 'Template', id: t.id, template: t, name: t.name, path: 'Templates' }));
+  const catName = (id) => (host.tree().tcats || []).find((c) => c.id === id)?.name || '';
+  // The labels or categories (of the shown kind) that an item carries.
+  function marks(it, k = kind) {
+    if (it.node) return k === 'label' ? it.node.labels || [] : [];
+    if (it.template) return k === 'category' && catName(it.template.cat) ? [catName(it.template.cat)] : [];
+    return k === 'label' ? Meta.split(it.record.obj.tags) : it.record.obj.cat ? [it.record.obj.cat] : [];
+  }
+  const accepts = (it) => (it.node ? kind === 'label' : it.template ? kind === 'category' : true);
+  const everything = () => { const all = nodes(); return [...all, ...things(all), ...templates()]; };
+  const names = () => Meta.names(kind, records.flatMap((r) => (kind === 'label' ? Meta.split(r.obj.tags) : [r.obj.cat || ''])));
+
+  // ---------- changes ----------
+  // Adds or removes names on one item. A category replaces the one the item had.
+  async function mark(id, list, on = true) {
+    const it = everything().find((x) => x.id === id);
+    if (!it || !list.length) return;
+    if (!accepts(it)) return host.ask(kind === 'category' ? 'Categories go on objects, sheet rows and templates. Use a label for notebooks, sections and pages.' : 'Templates take a category, not labels.', null);
+    const now = marks(it), next = on ? Meta.split([...now, ...list].join('\n')) : now.filter((n) => !has(list, n));
+    if (it.node) { it.node.labels = next; host.changed(); }
+    else if (it.template) { it.template.cat = on ? Meta.ensure('category', list[0]).id : ''; host.changed(); }
+    else {
+      const obj = kind === 'label' ? { ...it.record.obj, tags: Meta.join(next) } : { ...it.record.obj, cat: on ? list[0] : '' };
+      it.record.obj = obj;
+      await host.saveObject(it.record.pageId, obj);
+      host.changed();
+    }
+    Log.audit(`${on ? 'Added' : 'Removed'} ${WORD[kind][0]} “${list.join(', ')}” ${on ? 'to' : 'from'} “${it.name}”`);
+    draw();
+  }
+  function create() {
+    const made = Meta.ensure(kind, adder.value);
+    if (!made) return;
+    Meta.paint(kind, made.name, colourIn.value);
+    adder.value = ''; active = made.name; draw();
+  }
+  async function removeMany(list) {
+    if (!list.length || !(await host.ask(`Delete ${list.length} ${list.length === 1 ? WORD[kind][0] : WORD[kind][1].toLowerCase()} everywhere? Your notes, objects and templates stay.`, null))) return;
+    for (const n of list) await Meta.replace(kind, n, '');
+    selected.clear(); active = ''; await load();
+  }
+  function merge(anchor) {
+    const picked = [...selected], at = anchor.getBoundingClientRect();
+    Ctx.show(at.left, at.bottom, [['Merge into'], ...picked.map((into) => [into, async () => {
+      if (!(await host.ask(`Merge ${picked.length} ${WORD[kind][1].toLowerCase()} into “${into}”?`, null))) return;
+      for (const n of picked) if (key(n) !== key(into)) await Meta.replace(kind, n, into);
+      selected.clear(); active = into; await load();
+    }])]);
+  }
+  const paintMany = (list, colour) => { list.forEach((n) => Meta.paint(kind, n, colour)); draw(); };
+
+  // ---------- sidebar ----------
+  function dropOn(node, id) {
+    node.ondragover = (e) => { if (e.dataTransfer.types.includes(DRAG)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; node.classList.add('drop'); } };
+    node.ondragleave = () => node.classList.remove('drop');
+    node.ondrop = (e) => { e.preventDefault(); node.classList.remove('drop'); const d = JSON.parse(e.dataTransfer.getData(DRAG) || 'null'); if (d && d.kind === kind) mark(id, d.names); };
+  }
+  function itemRow(it, { depth = 0, kids = false, path = false } = {}) {
+    const own = marks(it);
+    const chips = own.map((n) => { const c = Meta.chip(n, kind); if (mode === 'all') { c.title = 'Click to remove'; c.onclick = (e) => { e.stopPropagation(); mark(it.id, [n], false); }; } return c; });
+    let action = null;
+    if (active && accepts(it)) action = has(own, active) ? btn('✕', () => mark(it.id, [active], false), 'mgr-act', `Remove “${active}”`) : btn('＋', () => mark(it.id, [active]), 'mgr-act', `Add “${active}”`);
+    const row = el('div', { className: 'mgr-item' },
+      mode === 'all' ? (kids ? btn(open.has(it.id) ? '▾' : '▸', () => { if (!open.delete(it.id)) open.add(it.id); drawSide(); }, 'mgr-fold', 'Expand or collapse') : el('i', { className: 'mgr-fold' })) : null,
+      it.record && it.record.strokes.length ? ObjectPanel.thumb(it.record.strokes) : null,
+      el('button', { type: 'button', className: 'mgr-go', title: `Open ${it.name}`, onclick: () => (it.template ? Library.open?.() : host.go(it.nb.id, it.sec?.id, it.page?.id, it.record && !it.record.obj.row ? it.id : '')) },
+        el('span', { textContent: it.name }), path && it.path ? el('small', { textContent: it.path }) : mode === 'all' ? el('small', { textContent: it.type }) : null,
+        chips.length ? el('span', { className: 'chips' }, ...chips) : null),
+      action);
+    row.style.paddingLeft = `${6 + depth * 14}px`;
+    dropOn(row, it.id);
+    return row;
+  }
+  function browse() {
+    const all = nodes(), objs = things(all), out = [];
+    const objectsOf = (pid) => objs.filter((o) => o.page.id === pid);
+    const add = (it, depth, children) => {
+      out.push(itemRow(it, { depth, kids: children.length > 0 }));
+      if (open.has(it.id)) children.forEach((c) => c(depth + 1));
+    };
+    const page = (p) => (d) => add(p, d, objectsOf(p.id).map((o) => (d2) => add(o, d2, [])));
+    const section = (s) => (d) => add(s, d, all.filter((n) => n.type === 'Page' && n.sec.id === s.id).map(page));
+    const inside = (nb, gid) => [
+      ...all.filter((n) => n.type === 'Section' && n.nb === nb && (n.sec.group || '') === gid).map(section),
+      ...all.filter((n) => n.type === 'Section group' && n.nb === nb && (n.node.group || '') === gid).map((g) => (d) => add(g, d, inside(nb, g.id)))];
+    all.filter((n) => n.type === 'Notebook').forEach((n) => add(n, 0, inside(n.nb, '')));
+    const tpl = templates();
+    if (kind === 'category' && tpl.length) out.push(el('h6', { textContent: 'Templates' }), ...tpl.map((t) => itemRow(t)));
+    return out;
+  }
+  function tagged() {
+    if (!active) return [el('p', { textContent: `Click a ${WORD[kind][0]} to see everything that has it.` })];
+    const found = everything().filter((it) => has(marks(it), active));
+    const out = [];
+    for (const type of ['Notebook', 'Section group', 'Section', 'Page', 'Object', 'Sheet row', 'Template']) {
+      const list = found.filter((it) => it.type === type);
+      if (list.length) out.push(el('h6', { textContent: `${type}s (${list.length})` }), ...list.map((it) => itemRow(it, { path: true })));
+    }
+    return out.length ? out : [el('p', { textContent: `Nothing has “${active}” yet. Switch to All items, then drag it onto something or press ＋.` })];
+  }
+  function drawSide() {
+    const list = side.querySelector('.mgr-list'), top = list.scrollTop;
+    for (const b of side.querySelectorAll('nav button')) b.classList.toggle('on', b.dataset.mode === mode);
+    side.querySelector('h3').replaceChildren(...(active ? [Meta.chip(active, kind)] : [el('span', { textContent: 'Items' })]));
+    list.replaceChildren(...(mode === 'all' ? browse() : tagged()));
+    list.scrollTop = top;
+  }
+
+  // ---------- cards ----------
+  function card(name, count) {
+    const entry = Meta.entry(kind, name), colour = Meta.colour(kind, name);
+    const swatch = btn('', (e) => {
+      const at = e.currentTarget.getBoundingClientRect();
+      Ctx.show(at.left, at.bottom, [['Colour'], { colors: Meta.COLOURS, current: colour, pick: (c) => paintMany([name], c) }]);
+    }, 'mgr-swatch', `Colour of ${name}`);
+    swatch.style.background = colour;
+    const custom = el('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(colour) ? colour : '#4f8cff', title: 'Custom colour', ariaLabel: `Custom colour of ${name}`, onchange: (e) => paintMany([name], e.target.value) });
+    const title = el('span', { className: 'mgr-name', textContent: name });
+    const note = el('input', { className: 'mgr-note', value: entry?.note || '', placeholder: 'Add a description', maxLength: 200, onchange: (e) => { Meta.describe(kind, name, e.target.value.trim()); } });
+    const pick = el('input', { type: 'checkbox', checked: selected.has(name), title: 'Select', ariaLabel: `Select ${name}`, onchange: (e) => { if (e.target.checked) selected.add(name); else selected.delete(name); draw(); } });
+    const c = el('div', { className: 'mgr-card' + (key(active) === key(name) ? ' on' : ''), draggable: true },
+      el('div', { className: 'mgr-top' }, pick, swatch, title, el('b', { textContent: String(count), title: `${count} item(s)` })),
+      note,
+      el('div', { className: 'mgr-tools' }, custom,
+        btn('Rename', async () => { const before = new Set(names().map(key)); await Meta.rename(kind, name, title); const now = names(); if (!has(now, name)) active = now.find((n) => !before.has(key(n))) || ''; selected.delete(name); await load(); }),
+        btn('Delete', async () => { if (await Meta.remove(kind, name)) { selected.delete(name); if (key(active) === key(name)) active = ''; await load(); } }, 'danger')));
+    c.style.setProperty('--c', colour);
+    c.onclick = (e) => { if (e.target.closest('button, input')) return; active = name; draw(); };
+    c.ondragstart = (e) => { e.dataTransfer.setData(DRAG, JSON.stringify({ kind, names: kind === 'label' && selected.has(name) ? [...selected] : [name] })); e.dataTransfer.effectAllowed = 'copy'; if (mode !== 'all') setTimeout(() => { mode = 'all'; drawSide(); }); };
+    return c;
+  }
+  function draw() {
+    if (box.hidden) return;
+    const all = names(), items = everything(), counts = new Map(all.map((n) => [n, items.filter((it) => has(marks(it), n)).length]));
+    if (active && !has(all, active)) active = '';
+    for (const n of [...selected]) if (!all.includes(n)) selected.delete(n);
+    const q = key(search.value);
+    const list = all.filter((n) => key(n).includes(q) || key(Meta.entry(kind, n)?.note || '').includes(q));
+    if (sort === 'used') list.sort((a, b) => counts.get(b) - counts.get(a));
+    for (const b of main.querySelectorAll('.mgr-kinds button')) b.classList.toggle('on', b.dataset.kind === kind);
+    adder.placeholder = `New ${WORD[kind][0]} name`;
+    const unused = all.filter((n) => !counts.get(n));
+    tools.replaceChildren(...[
+      el('small', { textContent: selected.size ? `${selected.size} selected` : `${all.length} ${WORD[kind][all.length === 1 ? 0 : 1].toLowerCase()}` }),
+      list.length ? btn(selected.size ? 'Clear' : 'Select all', () => { if (selected.size) selected.clear(); else list.forEach((n) => selected.add(n)); draw(); }) : null,
+      selected.size > 1 ? btn('Merge…', (e) => merge(e.currentTarget)) : null,
+      selected.size ? btn('Colour…', (e) => { const at = e.currentTarget.getBoundingClientRect(); Ctx.show(at.left, at.bottom, [['Colour'], { colors: Meta.COLOURS, pick: (c) => paintMany([...selected], c) }]); }) : null,
+      selected.size ? btn('Delete', () => removeMany([...selected]), 'danger') : null,
+      !selected.size && unused.length ? btn(`Delete ${unused.length} unused`, () => removeMany(unused), 'danger') : null
+    ].filter(Boolean));
+    grid.replaceChildren(...(list.length ? list.map((n) => card(n, counts.get(n))) : [el('p', { textContent: q ? 'Nothing matches.' : `No ${WORD[kind][1].toLowerCase()} yet. Type a name above to create one.` })]));
+    drawSide();
+  }
+  async function load() {
+    const id = ++run, found = await host.records();
+    if (id !== run || box.hidden) return;
+    records = found; draw();
+  }
+  // Something changed elsewhere (a sync, a rename). Waits while a field is being typed in.
+  function refresh() {
+    if (!box || box.hidden) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const a = document.activeElement;
+      if (a && a !== search && box.contains(a) && a.matches('input:not([type=checkbox]), [contenteditable]')) return refresh();
+      load();
+    }, 250);
+  }
+  const setKind = (k) => { if (k === kind) return; kind = k; active = ''; selected.clear(); draw(); };
+
+  function show() {
+    box.hidden = false; document.body.classList.add('mgrview');
+    draw(); load();
+  }
+  function close() {
+    if (!box || box.hidden) return;
+    box.hidden = true; document.body.classList.remove('mgrview'); selected.clear();
+  }
+  function init(h) {
+    host = h;
+    const modes = [['tagged', 'Tagged'], ['all', 'All items']].map(([m, t]) => { const b = btn(t, () => { mode = m; drawSide(); }); b.dataset.mode = m; return b; });
+    side = el('aside', { className: 'mgr-side' }, el('h3'), el('nav', {}, ...modes), el('div', { className: 'mgr-list' }));
+    const kinds = Object.keys(WORD).map((k) => { const b = btn(WORD[k][1], () => setKind(k)); b.dataset.kind = k; return b; });
+    search = el('input', { type: 'search', placeholder: 'Search', ariaLabel: 'Search', oninput: () => draw() });
+    const order = el('select', { ariaLabel: 'Sort by', onchange: (e) => { sort = e.target.value; draw(); } }, el('option', { value: 'name', textContent: 'By name' }), el('option', { value: 'used', textContent: 'Most used' }));
+    colourIn = el('input', { type: 'color', value: '#4f8cff', title: 'Colour of the new one', ariaLabel: 'Colour of the new one' });
+    adder = el('input', { maxLength: 60, onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); create(); } } });
+    tools = el('div', { className: 'mgr-bulk' });
+    grid = el('div', { className: 'mgr-grid' });
+    main = el('div', { className: 'mgr-main' },
+      el('div', { className: 'mgr-head' }, el('div', { className: 'mgr-kinds' }, ...kinds), search, order),
+      el('div', { className: 'mgr-add' }, colourIn, adder, btn('Add', create, 'primary')),
+      tools, grid);
+    box = el('section', { id: 'manager', hidden: true, ariaLabel: 'Manage labels and categories' }, side, main);
+    box.addEventListener('keydown', (e) => e.stopPropagation()); // typing here never triggers editor shortcuts
+    document.querySelector('main').append(box);
+  }
+  return { init, open: show, close, refresh, get isOpen() { return !!box && !box.hidden; } };
+})();

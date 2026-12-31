@@ -1,0 +1,9 @@
+{
+  "name": "Ink Notes",
+  "short_name": "Ink Notes",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "icons": [{ "src": "assets/icon.png", "sizes": "1024x1024", "type": "image/png" }]
+}

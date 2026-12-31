@@ -1,0 +1,64 @@
+/* motion.css: gentle, consistent movement. Everything here is skipped when the system asks for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  :root { --ease: cubic-bezier(.22, 1, .36, 1); --spring: cubic-bezier(.34, 1.4, .64, 1); --navw: 390px; }
+
+  button, .item, input, select, .card, .swatch { transition: background-color .18s var(--ease), border-color .18s var(--ease), color .18s var(--ease), box-shadow .22s var(--ease), opacity .18s var(--ease), transform .22s var(--spring), filter .18s var(--ease); }
+  button:active:not(:disabled) { transform: scale(.94); transition-duration: .06s; }
+  .item:active { transform: scale(.98); }
+  .item .dots { transition: opacity .18s var(--ease), visibility .18s; }
+  .card:hover { transform: translateY(-2px); }
+
+  /* dialogs rise in and fade out */
+  dialog { opacity: 0; transform: translateY(14px) scale(.96); transition: opacity .22s var(--ease), transform .3s var(--ease), overlay .22s allow-discrete, display .22s allow-discrete; }
+  dialog[open] { opacity: 1; transform: none; }
+  dialog::backdrop { opacity: 0; transition: opacity .22s var(--ease), overlay .22s allow-discrete, display .22s allow-discrete; }
+  dialog[open]::backdrop { opacity: 1; }
+  @starting-style {
+    dialog[open] { opacity: 0; transform: translateY(14px) scale(.96); }
+    dialog[open]::backdrop { opacity: 0; }
+  }
+  dialog.mfa::backdrop { opacity: 1; }
+
+  /* menus, popovers, floating bars and pages */
+  #menu:not([hidden]), #pop:not([hidden]), .logs-menu:not([hidden]), .logs-pick-pop:not([hidden]) { animation: pop .2s var(--ease); transform-origin: top; }
+  #selTools:not([hidden]) { animation: lift .25s var(--ease); }
+  #logs:not([hidden]), #sheet, .sd-pane.on, #lockscreen:not([hidden]), #busy:not([hidden]) { animation: rise .28s var(--ease); }
+  #syncPanel .scrolling.fresh > * { animation: fade .2s var(--ease); }
+
+
+}
+@keyframes pop { from { opacity: 0; scale: .95; translate: 0 -6px; } }
+@keyframes rise { from { opacity: 0; translate: 0 10px; } }
+@keyframes lift { from { opacity: 0; translate: 0 8px; } }
+@keyframes fade { from { opacity: 0; } }
+
+/* Floating selection menu */
+#selTools { transform: none; display: flex; gap: 2px; padding: 5px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--text) 12%, transparent); background: color-mix(in srgb, var(--raised) 86%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4); box-shadow: 0 12px 32px #0006, 0 2px 6px #0003; transition: opacity .16s, scale .16s; }
+#selTools[hidden] { display: none; }
+#selTools.away { opacity: 0; scale: .94; pointer-events: none; }
+#selTools button { background: transparent; border: 0; border-radius: 11px; min-height: 36px; padding: 0 13px; color: var(--text); font-weight: 500; transition: background .15s, scale .1s; }
+#selTools button:hover { background: var(--hover); }
+#selTools button:active { scale: .95; }
+#selTools button.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+#selTools #selDel { color: #ff6b6b; }
+@media (prefers-reduced-motion: no-preference) {
+  #selTools:not([hidden]) { animation: selpop .28s cubic-bezier(.2, 1.3, .4, 1); }
+}
+@media (prefers-reduced-motion: reduce) { #selTools { transition: none; } }
+@keyframes selpop { from { opacity: 0; scale: .85; translate: 0 6px; } }
+
+/* Selection bar: create | edit */
+#selTools { align-items: center; gap: 2px; padding: 4px; border-radius: 14px; box-shadow: 0 10px 30px #0006; }
+#selTools button { display: flex; flex: none; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 12px; border-radius: 10px; }
+#selTools button.icon { width: 36px; padding: 0; }
+#selTools svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#selTools svg.chev { width: 13px; height: 13px; margin-left: -3px; opacity: .6; }
+#selTools .sep { flex: none; width: 1px; height: 20px; margin: 0 5px; background: color-mix(in srgb, var(--text) 16%, transparent); }
+#selTools .wheel { width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(#e5675f, #d9b21f, #3fb37f, #4f8cff, #a071e8, #e5675f); }
+
+/* Icon-only buttons */
+button.ico-btn { display: inline-grid; place-items: center; min-width: 32px; min-height: 32px; padding: 0 6px; }
+button.ico-btn svg { width: 16px; height: 16px; }
+#selTools #selObj { width: 40px; padding: 0; }
+#selTools #selSplit { gap: 3px; padding: 0 7px; }
+#selTools svg.chev { margin-left: 0; }
