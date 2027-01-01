@@ -50,10 +50,13 @@ const AppUpdate = (() => {
       $('o_badge').classList.toggle('new', !!next);
       $('o_title').textContent = top?.title || '';
       $('o_meta').replaceChildren(...[['Released', day(top?.date)], ['Published', day((next || data)?.builtAt)], ['Build', (next || data)?.build]]
-        .filter(([, v]) => v).map(([k, v]) => el('div', {}, el('small', { textContent: k }), el('b', { textContent: v }))));
-      $('o_notes').replaceChildren(...(top ? [el('h4', { textContent: 'What’s new' }), list(top.notes)] : []));
-      $('o_past').replaceChildren(...((next || data)?.releases.slice(1) || []).map((r) =>
-        el('details', {}, el('summary', {}, el('b', { textContent: `Version ${r.version}` }), el('span', { textContent: r.title }), el('small', { textContent: day(r.date) })), list(r.notes))));
+        .filter(([, v]) => v).map(([k, v]) => el('div', { className: 'up-line' }, el('span', { textContent: k }), el('b', { textContent: v }))));
+      $('o_nl').textContent = next ? 'In this update' : 'What’s new';
+      $('o_notes').replaceChildren(...(top ? [list(top.notes)] : []));
+      const past = (next || data)?.releases.slice(1) || [];
+      $('o_history').hidden = !past.length;
+      $('o_past').replaceChildren(...past.map((r) => el('details', {}, el('summary', {},
+        el('span', { className: 'up-sum' }, el('b', { textContent: r.title }), el('small', { textContent: `Version ${r.version} · ${day(r.date)}` }))), list(r.notes))));
     }
     // The version on the server, read past every cache. Null when this one is current.
     const newest = async () => {
@@ -96,8 +99,8 @@ const AppUpdate = (() => {
       try {
         const next = await newest();
         render(await mine, next?.data);
-        button.hidden = !next;
-        say(next ? 'Your notes and settings stay on this device.' : 'You are on the latest version.');
+        button.hidden = !next; checker.hidden = !!next;
+        say(next ? 'A new version is ready to install.' : 'You are on the latest version.');
       } catch { say('Could not check for a newer version. Connect to the internet and try again.'); }
       finally { checker.disabled = false; checker.textContent = 'Check for updates'; }
     };

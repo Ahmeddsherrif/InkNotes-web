@@ -303,3 +303,6 @@ dialog.mover { padding: 0; width: min(440px, 94vw); }
   .sbar.y i { width: 3px; }
   .sbar.x i { height: 3px; }
 }
+
+.zoom-badge { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; padding: 6px 12px; border-radius: 6px; background: rgba(70,70,72,.92); color: #fff; font-size: 13px; font-weight: 600; pointer-events: none; opacity: 0; transition: opacity .2s; }
+.zoom-badge.on { opacity: 1; transition: none; }

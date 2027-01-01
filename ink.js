@@ -205,6 +205,8 @@ const Ink = (() => {
   const still_ = document.createElement('canvas');
   let sharpView = null, sharpPage = null, shownView = null, cached = false, heavy = false, settle = 0;
   function sharpen() { clearTimeout(settle); settle = 0; render(true); }
+  // Waits while fingers are still on the page: a full redraw in the middle of a gesture is felt as a hitch.
+  function settleDown() { if (mine.size) settle = setTimeout(settleDown, 110); else sharpen(); }
   function reuse() {
     if (!heavy || !sharpView || page !== sharpPage || editing || only || selection.length || (action && action.tool !== 'pan')) return false;
     if (view.x === shownView.x && view.y === shownView.y && view.z === shownView.z) return false; // the ink changed, not the view
@@ -215,7 +217,7 @@ const Ink = (() => {
     paint(bg, { x0: view.x, y0: view.y, x1: view.x + W / view.z, y1: view.y + H / view.z }, []); // paper for the newly shown edges
     bg.setTransform(1, 0, 0, 1, 0, 0); bg.drawImage(still_, dx, dy, still_.width * s, still_.height * s);
     shownView = { ...view }; updateBars();
-    clearTimeout(settle); settle = setTimeout(sharpen, 110);
+    clearTimeout(settle); settle = setTimeout(settleDown, 110);
     return true;
   }
 
@@ -235,7 +237,7 @@ const Ink = (() => {
     if (editing) placeEditor();
     updateBars();
     sharpView = { ...view }; shownView = { ...view }; sharpPage = page; cached = false;
-    heavy = page.items.reduce((n, s) => n + (s.p ? s.p.length / 3 : 10), 0) > 2500;
+    heavy = page.items.reduce((n, s) => n + (s.p ? s.p.length / 3 : 10), 0) > 800;
   }
 
   let replaying = 0;
@@ -358,7 +360,7 @@ const Ink = (() => {
   }
   function run(next) { const idle = !flow; flow = { ...next, at: idle ? performance.now() : flow.at }; if (idle) requestAnimationFrame(flowStep); }
   function fling() {
-    if (!calm.matches && performance.now() - speed.t < 60 && Math.hypot(speed.x, speed.y) > 0.15) run({ vx: -speed.x, vy: -speed.y });
+    if (!calm.matches && performance.now() - speed.t < 80 && Math.hypot(speed.x, speed.y) > 0.15) run({ vx: -speed.x, vy: -speed.y });
     speed = { x: 0, y: 0, t: 0 };
   }
   const paintNow = () => { if (frame) cancelAnimationFrame(frame); render(); };
@@ -376,7 +378,7 @@ const Ink = (() => {
     const dt = Math.min(50, Math.max(0, now - flow.at)); flow.at = now;
     if ('vx' in flow) { // coasting
       scroll(flow.vx * dt, flow.vy * dt);
-      const slow = Math.exp(-dt / 325); flow.vx *= slow; flow.vy *= slow;
+      const slow = Math.exp(-dt / 450); flow.vx *= slow; flow.vy *= slow;
       if (Math.hypot(flow.vx, flow.vy) < 0.02) flow = null;
     } else { // easing a wheel step
       const part = 1 - Math.exp(-dt / 30), x = flow.x * part, y = flow.y * part;
@@ -995,17 +997,64 @@ const Ink = (() => {
     }
   }
 
-  let pinch = null;
-  function pinchState() {
-    const [a, b] = [...touches.values()], r = stage.getBoundingClientRect();
-    return { x: (b ? (a.x + b.x) / 2 : a.x) - r.left, y: (b ? (a.y + b.y) / 2 : a.y) - r.top, d: b ? Math.hypot(a.x - b.x, a.y - b.y) : 0 };
+  // Scrolling and zooming with one or two fingers. Every touch event carries the fingers that are really on
+  // the screen, so a lift that Safari never reports cannot break the next pinch.
+  const mine = new Map(); // finger id -> where and when it landed
+  let nav = null;         // the fingers being followed and where they were last
+  const badge = document.createElement('div');
+  badge.className = 'zoom-badge'; badge.setAttribute('aria-hidden', 'true'); stage.append(badge);
+  let badgeTimer = 0;
+  const hideBadge = () => { clearTimeout(badgeTimer); badge.classList.remove('on'); };
+  function showBadge() { // as OneNote: the zoom level in the middle of the page while pinching
+    badge.textContent = view.z >= 5.999 ? 'Maximum' : view.z <= 0.2501 ? 'Minimum' : `${Math.round(view.z * 100)}%`;
+    badge.classList.add('on'); clearTimeout(badgeTimer); badgeTimer = setTimeout(hideBadge, 700);
   }
+  function navigate(e) {
+    if (!page) return;
+    const down = [...e.touches], ids = new Set(down.map((t) => t.identifier));
+    for (const id of mine.keys()) if (!ids.has(id)) mine.delete(id);
+    if (e.type === 'touchstart' && !e.target.closest?.('.tbox')) {
+      for (const t of e.changedTouches) {
+        if (t.touchType === 'stylus' || penOnPage() || (t.radiusX || 0) > 45) continue; // pencil or palm
+        // A palm that came to rest between words must not turn the next finger's scroll into a pinch.
+        if (penUsed) for (const [id, f] of mine) if (Date.now() - f.t > 700 && !f.moved) mine.delete(id);
+        if (!mine.size) { gesture = { view: { ...view }, far: 0 }; stopMotion(); }
+        mine.set(t.identifier, { t: Date.now(), x: t.clientX, y: t.clientY, moved: false });
+      }
+    }
+    const two = down.filter((t) => mine.has(t.identifier)).slice(0, 2);
+    for (const t of two) {
+      const f = mine.get(t.identifier), far = Math.hypot(t.clientX - f.x, t.clientY - f.y);
+      if (far > 8) f.moved = true;
+      if (gesture) gesture.far = Math.max(gesture.far, far);
+    }
+    if (!two.length || action) { // a finger that draws or picks does not also scroll
+      if (!two.length && nav?.moving && e.type === 'touchend') fling();
+      nav = null; return;
+    }
+    const r = stage.getBoundingClientRect(), [a, b] = two;
+    const now = { key: two.map((t) => t.identifier).join(), x: (b ? (a.clientX + b.clientX) / 2 : a.clientX) - r.left,
+      y: (b ? (a.clientY + b.clientY) / 2 : a.clientY) - r.top, d: b ? Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) : 0 };
+    // A finger added or lifted starts again from where the fingers are now, so the page never jumps.
+    if (nav?.key !== now.key) { nav = { ...now, moving: !!nav?.moving }; return; }
+    if (!nav.moving) {
+      const need = two.length > 1 ? 3 : Date.now() - lastHover < 500 ? 20 : penUsed ? 6 : 3;
+      if (Math.hypot(now.x - nav.x, now.y - nav.y) < need && Math.abs(now.d - nav.d) < need) return;
+      nav = { ...now, moving: true }; return;
+    }
+    const dx = now.x - nav.x, dy = now.y - nav.y;
+    track(dx, dy);
+    view.x -= dx / view.z; view.y -= dy / view.z;
+    if (nav.d > 20 && now.d > 20) { zoomAt(now.x, now.y, view.z * (now.d / nav.d)); if (Math.abs(now.d - nav.d) > 0.5) showBadge(); }
+    clamp(); invalidate(); nav = { ...now, moving: true };
+  }
+  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) stage.addEventListener(type, navigate, { passive: true });
 
   // A palm that landed just before the pen must not leave the page moved or marked.
   function dropTouches() {
     if (action?.touch) { abort(action); if (action.removed?.length) { page.items = page.items.filter((s) => !action.added.includes(s)); page.items.push(...action.removed); } action = null; rect = null; clearLive(); }
     if (gesture && (gesture.far || 0) < 30) /* only a palm's drift is undone, never a real scroll or zoom */ { view = { ...gesture.view }; hooks.state(); }
-    touches.clear(); pinch = null; gesture = null; invalidate();
+    touches.clear(); mine.clear(); nav = null; gesture = null; hideBadge(); invalidate();
   }
   stage.addEventListener('pointerdown', (e) => {
     if (!page || e.target.closest?.('.tbox') || (e.pointerType === 'mouse' && e.button === 2)) return;
@@ -1022,23 +1071,18 @@ const Ink = (() => {
       penDown = false;
       if (action && !action.touch && action.pen) end(); // a pen stroke whose lift went missing
     }
-    // A palm that came to rest between words must not turn the next finger's scroll into a pinch.
-    if (e.pointerType === 'touch' && penUsed && !action) {
-      for (const [id, t] of touches) if (Date.now() - t.t > 700 && Math.hypot(t.x - t.sx, t.y - t.sy) < 14) touches.delete(id);
-    }
-    if (!touches.size && doubleTap(e)) return;
+    if (!touches.size && !mine.size && doubleTap(e)) return;
     if (e.pointerType === 'touch') {
-      if (!touches.size) gesture = { t: Date.now(), view: { ...view } };
-      touches.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: Date.now() });
-      capture(e.pointerId);
+      // Only drawing or picking with a finger is handled here. Scroll and zoom are handled by the touch events below.
+      if (action?.touch) { if (action.removed?.length) commit({ del: action.removed, add: action.added }); abort(action); action = null; touches.clear(); clearLive(); invalidate(); return; }
+      if (action || mine.size) return;
       const at = () => { rect = null; return world(e); };
       const picks = settings.tool === 'text' || (settings.tool === 'select' && (() => {
         const pt = at(), b = selection.length && selBox();
         return (b && pt.x >= b.x0 && pt.x <= b.x1 && pt.y >= b.y0 && pt.y <= b.y1) || page.items.some((s) => near(s, pt, 6 / view.z));
       })());
-      if (touches.size === 1 && (settings.finger || picks)) { start(e); if (action) action.touch = true; return; }
-      if (action?.touch) { if (action.removed?.length) commit({ del: action.removed, add: action.added }); abort(action); action = null; clearLive(); invalidate(); }
-      pinch = pinchState(); return;
+      if (settings.finger || picks) { touches.set(e.pointerId, true); capture(e.pointerId); start(e); if (action) action.touch = true; }
+      return;
     }
     if (action) return;
     capture(e.pointerId);
@@ -1054,36 +1098,13 @@ const Ink = (() => {
     if (rawInput && freehand(e)) { if (e.pointerType === 'pen' && e.buttons) lastPen = Date.now(); cursor(e); return; }
     if (e.pointerType === 'pen') { if (e.buttons) lastPen = Date.now(); else lastHover = Date.now(); } // hovering does not block fingers
     cursor(e);
-    if (touches.has(e.pointerId)) {
-      const t = touches.get(e.pointerId);
-      t.x = e.clientX; t.y = e.clientY;
-      if (gesture) gesture.far = Math.max(gesture.far || 0, Math.hypot(t.x - t.sx, t.y - t.sy));
-      if (action?.touch) return move(e);
-      if (!pinch) return;
-      if (penUsed && !gesture?.moving) {
-        const need = touches.size > 1 ? 6 : Date.now() - lastHover < 500 ? 20 : 8;
-        if (Math.hypot(t.x - t.sx, t.y - t.sy) < need) return;
-        if (gesture) gesture.moving = true;
-        pinch = pinchState(); return;
-      }
-      const now = pinchState();
-      track(now.x - pinch.x, now.y - pinch.y);
-      view.x -= (now.x - pinch.x) / view.z; view.y -= (now.y - pinch.y) / view.z;
-      if (pinch.d && now.d) zoomAt(now.x, now.y, view.z * (now.d / pinch.d)); // follows the fingers exactly
-      clamp(); invalidate(); pinch = now; return;
-    }
     if (action && e.pointerId === action.id) move(e);
   });
   const up = (e) => {
     if (e.pointerType === 'pen') { penDown = false; lastPen = Date.now(); }
     if (pendingTap?.id === e.pointerId) { const tap = pendingTap; pendingTap = null; if (e.type === 'pointerup') tap.run(); return; }
     if (action && e.pointerId === action.id) action.cancelled = e.type === 'pointercancel';
-    if (touches.delete(e.pointerId)) {
-      pinch = touches.size ? pinchState() : null;
-      if (action?.touch && e.pointerId === action.id) end();
-      else if (!touches.size && !action && e.type === 'pointerup') fling();
-      return;
-    }
+    if (touches.delete(e.pointerId)) { if (action?.touch && e.pointerId === action.id) end(); return; }
     if (action && e.pointerId === action.id) {
       const panned = action.tool === 'pan';
       end();
@@ -1097,7 +1118,7 @@ const Ink = (() => {
   for (const name of ['touchend', 'touchcancel']) document.addEventListener(name, (e) => {
     if ([...e.touches].some((t) => t.touchType !== 'stylus') || !touches.size) return;
     if (action?.touch) end();
-    touches.clear(); pinch = null;
+    touches.clear();
   }, true);
 
   // Safari can lose the Pencil's lift on the canvas, which left every finger ignored. Catch it anywhere.

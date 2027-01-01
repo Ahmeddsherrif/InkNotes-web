@@ -121,7 +121,9 @@ const Account = (() => {
   }
   // Checks the form, saves it, and returns what still has to happen once the dialog is closed.
   async function save() {
-    const c = await Sync.connection(), url = $('url').value.trim(), pass = $('pw').value, name = $('o_device').value.trim();
+    const c = await Sync.connection(), name = $('o_device').value.trim();
+    // An empty box never erases a saved link or password: only "Forget credentials" does.
+    const url = $('url').value.trim() || c.url || '', pass = $('pw').value || c.pass || '';
     const rturl = $('rturl').value.trim(), same = $('rtsame').checked, secret = same ? pass : $('rtsecret').value.trim();
     const changed = [], linkChanged = url !== (c.url || '') || pass !== (c.pass || '');
     const rtChanged = rturl !== rtUrl || !!$('rtsecret').value || same !== (localStorage.getItem('inknotes.rtSame') === '1');

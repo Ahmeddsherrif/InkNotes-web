@@ -23,8 +23,19 @@ const Sync = (() => {
 
   // ---------- connection: encrypted by the OS on desktop, browser storage on the web ----------
   const secure = window.secure || {
-    load: async () => { try { return JSON.parse(localStorage.getItem('inknotes.connection')) || {}; } catch { return {}; } },
-    save: async (d) => localStorage.setItem('inknotes.connection', JSON.stringify(d))
+    // Kept twice, in browser storage and beside the notes, so losing one does not remove the web app link.
+    load: async () => {
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem('inknotes.connection')); } catch { /* unreadable */ }
+      try {
+        if (saved) await Store.set('connection', saved);
+        else if ((saved = await Store.get('connection'))) localStorage.setItem('inknotes.connection', JSON.stringify(saved));
+      } catch { /* the other copy still works */ }
+      return saved || {};
+    },
+    save: async (d) => {
+      try { localStorage.setItem('inknotes.connection', JSON.stringify(d)); } finally { await Store.set('connection', d); }
+    }
   };
   const connection = async () => (conn ||= await secure.load());
   const saveConnection = async (changes) => { conn = { ...(await connection()), ...changes }; await secure.save(conn); };
