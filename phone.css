@@ -1,0 +1,123 @@
+/* iPhone, arranged like OneNote. Everything is scoped to body.ph, which only phone.js sets. */
+#phCancel { display: none; }
+body.ph { --top: env(safe-area-inset-top); --bottom: env(safe-area-inset-bottom); }
+body.ph #titlebar { display: none; }
+body.ph main { margin: calc(var(--top) + 60px) 0 var(--bottom); }
+body.ph[data-screen=page] { background: var(--paper); }
+body.ph[data-mode=view] main, body.ph[data-mode=sheet] main, body.ph[data-mode=manager] main { margin-top: calc(var(--top) + 118px); }
+
+body.ph #phHead { position: fixed; z-index: 30; top: 0; left: 0; right: 0; padding-top: var(--top); }
+body.ph:not([data-screen=page]) #phHead { background: var(--bg); }
+body.ph .ph-bar { display: flex; align-items: center; gap: 10px; height: 60px; padding: 0 16px; }
+body.ph .ph-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+body.ph .ph-title b, body.ph .ph-title small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+body.ph .ph-title b { font-size: 20px; } body.ph .ph-title small { font-size: 14px; color: var(--dim); }
+body.ph #phHead button svg { width: 24px; height: 24px; }
+body.ph .ph-round, body.ph .ph-pill { flex: none; height: 44px; border-radius: 22px; background: color-mix(in srgb, var(--raised) 82%, transparent); border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); color: var(--accent); }
+body.ph .ph-round { width: 44px; display: grid; place-items: center; padding: 0; }
+body.ph .ph-pill { display: flex; }
+body.ph .ph-pill button { width: 52px; display: grid; place-items: center; color: var(--accent); }
+body.ph .ph-done { flex: none; height: 44px; padding: 0 20px; border-radius: 22px; background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 600; }
+body.ph .ph-avatar { flex: none; width: 40px; height: 40px; padding: 0; border-radius: 50%; overflow: hidden; }
+body.ph .ph-avatar img { width: 100%; height: 100%; }
+body.ph .ph-seg { display: flex; height: 40px; margin: 0 16px 10px; padding: 2px; border-radius: 20px; background: var(--raised); }
+body.ph .ph-seg button { flex: 1; border-radius: 18px; font-size: 15px; }
+body.ph .ph-seg button.on { background: var(--bg); color: var(--accent); }
+body.ph .ph-band { display: flex; justify-content: space-between; align-items: center; height: 44px; padding: 0 10px 0 16px; color: var(--dim); font-size: 17px; }
+body.ph[data-screen=pages] .ph-band { background: var(--panel); }
+body.ph .ph-band button { width: 40px; height: 40px; display: grid; place-items: center; color: var(--accent); }
+
+/* ---- the list screens ---- */
+body.ph #nav { position: absolute; inset: 0; z-index: 20; display: flex; width: 100%; margin: 0; padding: 0; box-shadow: none; font-size: 17px; background: var(--bg); }
+body.ph[data-screen=page] #nav { display: none; }
+body.ph:not([data-screen=page]) main { margin: 0; }
+body.ph #nav .navhead, body.ph #nav .navfoot, body.ph #nav .listbar, body.ph #recentBtn, body.ph #labelBar, body.ph #nav .item > .dots, body.ph #nav .item .tray { display: none; }
+body.ph.ph-filter[data-screen=pages] #nav #pages .listbar { display: flex; }
+body.ph #nav #books, body.ph #nav #cols, body.ph #nav #cols #sections, body.ph #nav #cols #pages, body.ph #nav #objs { display: none; }
+body.ph[data-screen=books]:not(.recent) #nav #books { display: flex; width: 100%; padding-top: calc(var(--top) + 110px); }
+body.ph[data-screen=books].recent #nav #cols, body.ph[data-screen=sections] #nav #cols, body.ph[data-screen=pages] #nav #cols, body.ph[data-screen=objects] #nav #cols { display: flex; flex: 1; width: 100%; border: 0; background: var(--bg); padding-top: calc(var(--top) + 104px); }
+body.ph[data-screen=books].recent #nav #cols { padding-top: calc(var(--top) + 110px); }
+body.ph[data-screen=objects] #nav #cols { padding-top: calc(var(--top) + 60px); }
+body.ph[data-screen=sections] #nav #cols #sections, body.ph[data-screen=pages] #nav #cols #pages, body.ph[data-screen=books].recent #nav #cols #pages { display: flex; flex: 1; width: 100%; border: 0; background: var(--bg); }
+body.ph[data-screen=objects] #nav #objs { display: flex; position: static; flex: 1; width: 100%; translate: none; margin: 0; border: 0; }
+body.ph #bookList, body.ph #tabs, body.ph #pageList { padding-bottom: calc(var(--bottom) + 96px); }
+body.ph #nav .item { margin: 0; border-radius: 0; box-shadow: none; min-height: 58px; font-size: 17px; }
+body.ph #nav .item small, body.ph #nav .item.section .chips { display: none; }
+body.ph #nav .item.sel { background: transparent; }
+body.ph #nav .item.picked { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+
+body.ph #nav #bookList { background: var(--panel); }
+body.ph #nav .item.book { gap: 18px; padding-left: 18px; }
+body.ph #nav .item.book > svg { width: 30px; height: 30px; color: var(--c); }
+body.ph #books #moreBooks { padding: 16px 16px 16px 66px; font-size: 17px; }
+body.ph #trashBtn { padding: 14px 16px calc(var(--bottom) + 92px) 66px; }
+body.ph #books #bookList { padding-bottom: 0; }
+
+body.ph #nav #tabs .item.section { padding-left: calc(46px + var(--depth, 0) * 22px); }
+body.ph #nav #tabs .item.group { padding-left: calc(22px + var(--depth, 0) * 22px); gap: 8px; opacity: 1; }
+body.ph #nav #tabs .item > svg:not(.chev) { display: none; }
+body.ph #nav #tabs .item.section::after, body.ph #nav #tabs .item.group::after { display: none; }
+body.ph #nav #tabs .item.section::before, body.ph #nav #tabs .item.group::before { content: ''; position: absolute; left: calc(4px + var(--depth, 0) * 22px); top: 3px; bottom: 3px; width: 15px; border-radius: 6px 0 0 6px; background: var(--c); }
+body.ph #nav #tabs .item.group::before { left: calc(2px + var(--depth, 0) * 22px); width: 17px; background: linear-gradient(#c4c4c6 0 64%, #77777a 64% 82%, #48484a 82%); }
+body.ph #nav #tabs .item.group > svg.chev { position: relative; left: 4px; }
+
+body.ph #nav .item.page.card { flex-wrap: nowrap; min-height: 90px; gap: 12px; margin: 0; padding: 10px 16px; }
+body.ph #nav .item.page.card > span { flex: 1 1 auto; min-width: 0; }
+body.ph #nav .item.page.card span { font-size: 17px; }
+body.ph #nav .item.page.card small { display: block; padding: 0; margin-top: 6px; font-size: 15px; }
+body.ph #nav .item.page.card .thumb { order: 2; width: 66px; height: 66px; }
+
+body.ph #phTabs { display: none; position: fixed; z-index: 30; left: 50%; translate: -50% 0; bottom: calc(var(--bottom) + 8px); width: min(340px, 92vw); height: 62px; padding: 4px; border-radius: 31px; background: color-mix(in srgb, var(--raised) 80%, transparent); border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+body.ph:is([data-screen=books], [data-screen=sections], [data-screen=pages]) #phTabs { display: flex; }
+body.ph #phTabs button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 27px; font-size: 11px; }
+body.ph #phTabs button.on { background: var(--bg); color: var(--accent); }
+body.ph #phTabs svg { width: 24px; height: 24px; }
+body.ph #phFab { display: none; position: fixed; z-index: 29; right: 18px; bottom: calc(var(--bottom) + 82px); flex-direction: column; align-items: center; gap: 12px; }
+body.ph[data-screen=pages] #phFab { display: flex; }
+body.ph #phFab button { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border-radius: 50%; background: color-mix(in srgb, var(--bg) 85%, transparent); }
+body.ph #phFab button.main { width: 60px; height: 60px; background: var(--accent); color: var(--on-accent); }
+body.ph #phFab svg { width: 28px; height: 28px; }
+
+/* ---- the tool row of a page ---- */
+body.ph[data-mode]:not([data-mode='']) #titlebar { display: block; position: static; height: 0; padding: 0; border: 0; overflow: visible; }
+body.ph #titlebar .bar1 { display: none; }
+body.ph[data-mode] #titlebar .bar2 { position: fixed; z-index: 28; top: calc(var(--top) + 60px); bottom: auto; left: 0; right: 0; height: 58px; display: flex; padding: 0 6px; background: var(--paper); border: 0; border-bottom: 2px solid var(--bg); }
+body.ph #titlebar #dock { flex: 1; min-width: 0; order: 0; }
+body.ph #titlebar #history { position: static; order: 1; flex: none; }
+body.ph #finger { display: none; }
+
+/* Search: only the field, at the top, with its results under it. */
+body.ph[data-search] #titlebar { display: block; position: static; height: 0; padding: 0; border: 0; overflow: visible; }
+body.ph[data-search] #titlebar .bar1 { display: block; position: fixed; z-index: 40; inset: 0 0 auto; height: calc(var(--top) + 60px); max-height: none; background: var(--bg); }
+body.ph[data-search] #titlebar .bar1 > :not(#brand), body.ph[data-search] #searchBtn, body.ph[data-search] #winTitle, body.ph[data-search] #titlebar .bar2 { display: none; }
+body.ph[data-search] #brand { display: flex; position: fixed; top: calc(var(--top) + 8px); left: 12px; right: 12px; gap: 10px; }
+body.ph[data-search] #search { display: block; position: static; flex: 1; width: auto; height: 44px; border-radius: 22px; }
+body.ph[data-search] #phCancel { display: block; color: var(--accent); font-size: 17px; }
+
+/* Menus come up from the bottom, like an iPhone action sheet. */
+body.ph #menu { z-index: 60; left: 8px !important; right: 8px; top: auto !important; bottom: calc(var(--bottom) + 8px); max-height: 70vh; border-radius: 18px; }
+body.ph[data-search] #menu { top: calc(var(--top) + 64px) !important; bottom: auto; }
+body.ph #menu button { min-height: 44px; font-size: 16px; }
+body.ph #pop { top: auto !important; bottom: calc(var(--bottom) + 8px); }
+body.ph #selTools { bottom: calc(var(--bottom) + 12px); }
+body.ph #phSheet { position: fixed; inset: 0; z-index: 55; display: flex; align-items: flex-end; background: #0007; }
+body.ph #phSheet[hidden] { display: none; }
+body.ph .ph-card { width: 100%; max-height: 80vh; overflow-y: auto; padding: 8px 8px calc(var(--bottom) + 12px); border-radius: 24px 24px 0 0; background: var(--raised); }
+body.ph .ph-card h4 { padding: 12px 12px 4px; font-size: 13px; color: var(--dim); }
+body.ph .ph-card button { display: block; width: 100%; min-height: 46px; padding: 0 12px; text-align: left; font-size: 17px; }
+
+body.ph:has(#logs:not([hidden]), #lockscreen:not([hidden])) :is(#phHead, #phTabs, #phFab) { display: none; }
+/* The wider layouts slide columns away with margins; here each screen is simply shown or not. */
+body.ph #nav :is(#books, #cols, #sections, #pages, #objs) { margin: 0; visibility: visible; opacity: 1; transition: none; }
+body.ph #nav .item.page.card { border: 0; }
+body.ph #nav .item.sel:not(.picked), body.ph #nav #tabs .item.sel:not(.picked) { box-shadow: none; border-color: transparent; }
+body.ph[data-search] #phHead { display: none; }
+body.ph[data-search] #titlebar { z-index: 40; }
+body.ph #titlebar #penRow { max-width: 168px; }
+body.ph #titlebar #penRow .pen { width: 30px; }
+body.ph #titlebar #tools .grp::before { margin: 0 3px; }
+body.ph #titlebar #tools button:not(.pen), body.ph #titlebar #history button { width: 36px; }
+/* Pens scroll sideways, so eraser to lasso and undo all stay on screen. */
+body.ph #titlebar #penRow { max-width: 128px; }
+body.ph #titlebar #addPen { width: 28px; } body.ph #titlebar #shapes { display: none; }
+body.ph #titlebar #history button { width: 34px; }

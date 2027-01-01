@@ -5,7 +5,6 @@ const ObjectPanel = (() => {
   const COLOURS = { Red: '#e5675f', Orange: '#e8711a', Yellow: '#d9b21f', Green: '#3fb37f', Blue: '#4f8cff', Purple: '#a071e8' };
   const PREF = 'inknotes.objectPanel';
   const phone = () => innerWidth <= 600;
-  const picked = new Set();
   let listed = [];
   let host = null, open = false, bar = null, active = '', pageId = null, seen = '', timer = 0, faded = false;
 
@@ -75,9 +74,26 @@ const ObjectPanel = (() => {
     host.add([{ ...found.obj, id, pin: 0, name: found.obj.name ? `${found.obj.name} copy` : '', created: Date.now() }, ...ink]);
     refresh(true);
   }
-  const togglePick = (id) => { if (!picked.delete(id)) picked.add(id); refresh(true); };
+  const picked = () => host.picked();
+  const remove = (ids) => { host.dropMany(ids); refresh(true); };
+  function bulkItems(ids, x, y) {
+    const found = () => objects().filter((r) => ids.includes(r.obj.id));
+    const each = (changes) => () => { for (const { obj } of found()) change(obj, changes(obj)); refresh(true); };
+    const labels = () => {
+      let shared = found().map((r) => Meta.split(r.obj.tags)).reduce((all, mine) => all.filter((l) => mine.includes(l)));
+      Meta.pick({ title: `Labels for ${ids.length} objects`, selected: shared, onChange: (next) => {
+        const gone = shared.filter((l) => !next.includes(l));
+        each((o) => ({ tags: Meta.join([...new Set([...Meta.split(o.tags).filter((l) => !gone.includes(l)), ...next])]) }))();
+        shared = [...next];
+      } });
+    };
+    return [['Move to…', () => host.move(ids, x, y)], ['Duplicate', () => { for (const { obj } of found()) duplicate(obj); host.clearPicked(); }],
+      ['Copy names', () => navigator.clipboard.writeText(found().map((r) => r.obj.name || 'Unnamed object').join('\n'))],
+      ['Labels…', labels], ['Pin objects', each(() => ({ pin: 1 }))], ['Unpin objects', each(() => ({ pin: 0 }))],
+      ['Show only these', () => hide((o) => !ids.includes(o.id))], ['Export objects', () => exportObjects(ids)]];
+  }
   // Actions use the picked objects, or every listed one when none is picked. The order is the list's.
-  const targets = () => { const chosen = listed.filter((r) => picked.has(r.obj.id)); return chosen.length ? chosen : listed; };
+  const targets = () => { const chosen = listed.filter((r) => picked().has(r.obj.id)); return chosen.length ? chosen : listed; };
   const extent = (strokes) => strokes.map(Ink.bounds).reduce((a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }));
   function boxed() {
     const list = targets().filter((r) => !r.obj.hide).map((r) => ({ ...r, b: extent(r.strokes) }));
@@ -130,8 +146,8 @@ const ObjectPanel = (() => {
     // One button: isolates the picked objects, and brings everything back when some are hidden.
     const isolate = () => {
       if (objects().some((r) => r.obj.hide)) return hide(() => false);
-      if (!picked.size) return host.ask('Pick objects first: Ctrl or Shift + click them in the list.', null);
-      const ids = new Set(picked); hide((o) => !ids.has(o.id));
+      if (!picked().size) return host.ask('Pick objects first: Ctrl or Shift + click them in the list.', null);
+      const ids = new Set(picked()); hide((o) => !ids.has(o.id));
     };
     const tags = seg('Name tags on the page', el('small', { textContent: 'Tags' }),
       el('div', { className: 'obj-modes' }, ...[['off', 'Off', 'Hide name tags'], ['compact', 'Compact', 'Short name tags (numbers for unnamed objects)'], ['full', 'Full', 'Full name tags']].map(([mode, text, title]) => {
@@ -151,25 +167,28 @@ const ObjectPanel = (() => {
       seg('Visibility', act('Show only picked', 'Show only picked', isolate, { icon: 'isolate', only: true, id: 'objIsolate' })),
       seg('Manage',
         act('Import', 'Import objects', () => picker.click(), { icon: 'import', only: true }),
-        act('Export', 'Export the picked objects, or all of them', () => exportObjects(picked.size ? [...picked] : all()), { icon: 'export', only: true }),
+        act('Export', 'Export the picked objects, or all of them', () => exportObjects(picked().size ? [...picked()] : all()), { icon: 'export', only: true }),
         act('Labels', 'Manage labels', () => document.querySelector('[data-rtab="manager"]').click(), { icon: 'labels', only: true })),
-      seg('Picked', act('', 'Clear the picked objects', () => { picked.clear(); refresh(true); }, { id: 'objUnpick', className: 'obj-picked' })));
+      seg('Picked', act('', 'Clear the picked objects', () => host.clearPicked(), { id: 'objUnpick', className: 'obj-picked' })));
     markTags();
   }
   function markTags() {
     for (const b of document.querySelectorAll('.obj-modes button')) { const on = b.dataset.mode === Ink.tagMode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
   }
   function tally() {
-    const n = listed.filter((r) => picked.has(r.obj.id)).length;
+    if (!host || !$('objUnpick')) return;
+    const n = listed.filter((r) => picked().has(r.obj.id)).length;
     $('objUnpick').querySelector('span').textContent = `${n} picked ✕`;
     $('objUnpick').parentElement.hidden = !n;
     const hidden = objects().some((r) => r.obj.hide), b = $('objIsolate'), title = hidden ? 'Show all objects' : 'Show only picked';
     b.title = title; b.setAttribute('aria-label', title); b.classList.toggle('on', hidden);
   }
   // Moving a picked object takes the other picked ones with it.
-  const moving = (obj) => (picked.has(obj.id) ? [...picked] : [obj.id]);
-  function menu(obj, x, y) {
-    Ctx.show(x, y, [[obj.name || 'Object'], ['Show on page', () => show(obj)], [picked.has(obj.id) ? 'Unpick' : 'Pick', () => togglePick(obj.id)], ['Show only this', () => only(obj)], ['Show all', () => hide(() => false)], ['Rename', () => rename(obj)], ['Move to…', () => host.move(moving(obj), x, y)], ['Export object', () => exportObjects([obj.id])], ['Category…', () => pickCategory(obj)], ['Labels…', () => pickLabels(obj)],
+  const moving = (obj) => (picked().has(obj.id) ? [...picked()] : [obj.id]);
+  function menu(id, x, y) {
+    const obj = objects().find((r) => r.obj.id === id)?.obj;
+    if (!obj) return;
+    Ctx.show(x, y, [[obj.name || 'Object'], ['Show on page', () => show(obj)], ['Select', () => host.select(obj.id)], ['Show only this', () => only(obj)], ['Show all', () => hide(() => false)], ['Rename', () => rename(obj)], ['Move to…', () => host.move(moving(obj), x, y)], ['Export object', () => exportObjects([obj.id])], ['Category…', () => pickCategory(obj)], ['Labels…', () => pickLabels(obj)],
       ['Colour'], { colors: Object.values(COLOURS), current: COLOURS[obj.label], pick: (hex) => change(obj, { label: Object.keys(COLOURS).find((n) => COLOURS[n] === hex) }) },
       obj.label ? ['No colour', () => change(obj, { label: '' })] : null,
       ['Danger'], ['Remove object (ink stays)', () => host.drop(obj.id), { danger: true }]]);
@@ -183,23 +202,24 @@ const ObjectPanel = (() => {
       copy: () => duplicate(obj),
       trash: { title: 'Remove object (ink stays)', run: () => { host.drop(obj.id); refresh(true); } }
     });
-    const node = el('div', { className: 'obj' + (obj.id === active ? ' sel' : '') + (picked.has(obj.id) ? ' picked' : ''), tabIndex: 0 },
+    const node = el('div', { className: 'obj' + (obj.id === active ? ' sel' : '') + (picked().has(obj.id) ? ' picked' : ''), tabIndex: 0 },
       thumb(strokes),
       el('div', { className: 'obj-text' }, el('span', { textContent: obj.name || 'Unnamed object' }), marks.length ? el('div', { className: 'chips' }, ...marks) : null),
       el('input', { type: 'checkbox', checked: !obj.hide, title: 'Visible on the page', onclick: (e) => e.stopPropagation(), onchange: (e) => change(obj, { hide: e.target.checked ? 0 : 1 }) }),
       tray);
     node.dataset.id = obj.id;
+    node.onmousedown = (e) => { if (e.shiftKey || e.ctrlKey || e.metaKey) e.preventDefault(); }; // no text selection while picking
     node.style.setProperty('--c', COLOURS[obj.label] || 'transparent');
-    node.onclick = (e) => (e.ctrlKey || e.metaKey || e.shiftKey ? togglePick(obj.id) : e.detail === 2 ? rename(obj) : show(obj));
+    node.onclick = (e) => { if (!host.pickClick(e, obj.id)) (e.detail === 2 ? rename(obj) : show(obj)); };
     node.onkeydown = (e) => { if (e.key === 'Enter' && e.target === node) show(obj); };
-    RowKit.menuGesture(node, (x, y) => menu(obj, x, y));
+    RowKit.menuGesture(node, (x, y) => host.rowMenu(obj.id, x, y));
     return node;
   }
   // Fades what does not match on the page, and never undoes a filter set by the objects table.
   function fade(ids) { if (ids) { host.filter(ids); faded = true; } else if (faded) { host.filter(null); faded = false; } }
   function draw(force) {
-    if (host.pageId() !== pageId) { pageId = host.pageId(); active = ''; picked.clear(); bar.reset(); force = true; }
-    if (!open) return fade(null);
+    if (host.pageId() !== pageId) { pageId = host.pageId(); active = ''; bar.reset(); force = true; }
+    if (!open) { listed = []; host.listed([]); return fade(null); }
     const rows = objects(), now = JSON.stringify(rows.map((r) => [r.obj, r.strokes.length]));
     if (!force && now === seen) return;
     seen = now;
@@ -209,6 +229,7 @@ const ObjectPanel = (() => {
     tally();
     const nodes = groups.flatMap(([title, items]) => [...(title ? [el('h6', { className: 'list-group', textContent: title })] : []), ...items.map(row)]);
     $('objList').replaceChildren(...(list.length ? nodes : [el('p', { textContent: rows.length ? 'No object matches these filters.' : 'No objects on this page yet. Open the Objects tab to detect them.' })]));
+    host.listed(listed.map((r) => r.obj.id));
     fade(filtering ? new Set(list.map((r) => r.obj.id)) : null);
   }
   // Called after every editor change, so bursts are drawn once.
@@ -246,5 +267,5 @@ const ObjectPanel = (() => {
     setOpen(!phone() && wanted());
     void $('objs').offsetWidth; $('objs').style.transition = '';
   }
-  return { init, refresh, thumb, reveal: (force) => { if (host && (force || wanted())) setOpen(true); }, get isOpen() { return open; } };
+  return { init, refresh, thumb, tally, menu, bulkItems, remove, get active() { return active; }, reveal: (force) => { if (host && (force || wanted())) setOpen(true); }, get isOpen() { return open; } };
 })();

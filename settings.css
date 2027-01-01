@@ -329,17 +329,9 @@ dialog.mfa h2{margin-bottom:8px}
 .mfa-time.low{color:var(--danger)}
 .mfa-err{color:var(--danger);min-height:18px;margin:6px 0}
 dialog.mfa .row.end{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-#syncPanel nav{display:flex;gap:4px;padding:0 18px 10px}
-#syncPanel nav button.on,#syncPanel .chips button.on{background:color-mix(in srgb,var(--accent) 22%,transparent);font-weight:600}
-#syncPanel .stats{padding:10px 0 0}
-#syncPanel .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
-#syncPanel .chips button,#syncPanel li button{border:1px solid var(--line)}
-#devchip{color:#3fb37f;font-weight:600}
-#devchip[hidden]{display:none}
 #pw-toggle{flex:none}
 .pw-wrap{display:flex;gap:6px}
 .pw-wrap input{flex:1;min-width:0}
-#devchip{white-space:nowrap}
 
 #o_strength, #o_feel { width: 100%; accent-color: var(--acc); }
 .fld output { float: right; color: var(--mute); }

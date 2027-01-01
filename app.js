@@ -478,7 +478,7 @@
     };
     const e = [[label], ['Open', () => { if (kind === 'group') LEVELS.group.open(obj); else if (kind === 'book') openSection(obj, obj.sections[0]); else if (kind === 'section') openSection(parent, obj); else { tree.sel.page = id; saveTree(); renderLists(); openPage(); } }],
       ['Rename', () => rename(obj, key)], ['Copy name', () => navigator.clipboard.writeText(obj[key])], ['Labels…', () => editLabels(kind, id)]];
-    if (pickable(kind, id)) e.push(['Select', () => { startPicking(kind); picking = true; picked.add(id); anchor = id; paintPicked(); }]);
+    if (pickable(kind, id)) e.push(['Select', () => selectOne(kind, id)]);
     if (kind === 'group') e.push(['New section here', () => addSection(parent, id)], ['New section group here', () => addGroup(parent, id)]);
     if (kind === 'book') e.push(['New section', () => addSection(obj)], ['New section group', () => addGroup(obj)], ['New notebook', addBook], ['Close notebook', () => closeBook(id)]);
     if (kind === 'section') e.push(['New page here', () => { openSection(parent, obj); addPage(); }], ['Templates for this section…', () => { openSection(parent, obj); Library.open(); }],
@@ -641,21 +641,28 @@
   }
 
   // ---- selecting several of one kind: Ctrl+click toggles, Shift+click takes a range, Ctrl+Shift+click adds one ----
-  // A selection is all pages, all sections or all notebooks: picking another kind starts again.
+  // A selection is all pages, sections, notebooks or objects: picking another kind starts again.
   const picked = new Set();
   let pickKind = 'page', anchor = null, picking = false; // picking: taps toggle (touch screens)
-  const shown = { book: [], section: [], page: [] };     // ids on screen, in order
-  const HOSTS = { book: 'bookList', section: 'tabs', page: 'pageList' };
+  const shown = { book: [], section: [], page: [], object: [] }; // ids on screen, in order
+  const HOSTS = { book: 'bookList', section: 'tabs', page: 'pageList', object: 'objList' };
   const bulk = () => shown[pickKind].filter((id) => picked.has(id));
   const word = (kind, n) => `${n} ${kind === 'book' ? 'notebook' : kind}${n === 1 ? '' : 's'}`;
   // The permanent Inbox and In Basket, and section groups, are never part of a selection.
   const pickable = (kind, id) => kind in shown && !Inbox.locked(id);
-  const opened = (kind) => (kind === 'book' ? tree.sel.nb : kind === 'section' ? tree.sel.sec : tree.sel.page);
+  const opened = (kind) => (kind === 'book' ? tree.sel.nb : kind === 'section' ? tree.sel.sec : kind === 'object' ? ObjectPanel.active : tree.sel.page);
   function paintPicked() {
     for (const el of document.querySelectorAll('#bookList .item, #tabs .item, #pageList .item')) {
       const on = el.dataset.kind === pickKind && picked.has(el.dataset.id);
       el.classList.toggle('picked', on); el.setAttribute('aria-selected', on);
     }
+    for (const el of document.querySelectorAll('#objList .obj')) {
+      const on = pickKind === 'object' && picked.has(el.dataset.id);
+      el.classList.toggle('picked', on); el.setAttribute('aria-selected', on);
+    }
+    for (const el of document.querySelectorAll('#bookList .item, #tabs .item, #pageList .item, #objList .obj'))
+      el.classList.toggle('cut', !!clipped?.cut && clipped.ids.includes(el.dataset.id));
+    ObjectPanel.tally();
     const bar = $('pickBar'), n = picked.size;
     bar.hidden = (!picking && n < 2);
     if ($(HOSTS[pickKind]).previousElementSibling !== bar) $(HOSTS[pickKind]).before(bar);
@@ -689,6 +696,7 @@
   const itemOf = (kind, id) => locate(kind, id)?.obj;
   const basketOnly = (ids) => pickKind === 'page' && ids.every(inBasket);
   async function trashItems(kind, ids) {
+    if (kind === 'object') { clearPicked(); return ObjectPanel.remove(ids); }
     Ink.finishText(); await flush();
     const open = tree.sel.page, list = curSection()?.pages || [], at = list.findIndex((p) => p.id === open);
     const sel = { ...tree.sel }, gone = ids.map((id) => take(kind, id)).filter(Boolean), n = gone.length;
@@ -759,6 +767,9 @@
   }
   function bulkMenu(x, y) {
     const kind = pickKind, ids = bulk(); if (!ids.length) return;
+    if (kind === 'object') return menu(x, y, [[word(kind, ids.length)], ...ObjectPanel.bulkItems(ids, x, y),
+      ['Selection'], ['Select all', () => selectAll(kind)], ['Clear selection', clearPicked, { key: 'Esc' }],
+      ['Danger'], [`Remove ${word(kind, ids.length)} (ink stays)`, () => trashItems(kind, ids), { key: 'Del', danger: true }]]);
     const free = kind === 'page' ? ids.filter((id) => !inBasket(id)) : ids;
     const choose = (title, entries) => () => menu(x, y, [[title], ...entries]);
     const own = [];
@@ -789,7 +800,98 @@
   function rowMenu(kind, id, x, y) {
     if (kind === pickKind && picked.has(id) && picked.size > 1) return bulkMenu(x, y);
     if (picked.size || picking) clearPicked();
-    itemMenu(kind, id, x, y);
+    if (kind === 'object') ObjectPanel.menu(id, x, y); else itemMenu(kind, id, x, y);
+  }
+  function selectOne(kind, id) { startPicking(kind); picking = true; picked.add(id); anchor = id; paintPicked(); }
+  // ---- copy, cut and paste of list items ----
+  let clipped = null, listKind = null; // listKind: the list last touched, until something else is
+  addEventListener('pointerdown', (e) => {
+    const list = e.target.closest?.('#bookList, #tabs, #pageList, #objList');
+    if (list) listKind = Object.keys(HOSTS).find((k) => HOSTS[k] === list.id);
+    else if (!e.target.closest?.('#pickBar, #menu, dialog')) listKind = null;
+  }, true);
+  // The selection, or else the open item of that list.
+  function copyItems(kind, cut) {
+    const ids = (picked.size && kind === pickKind ? bulk() : [opened(kind)]).filter((id) => id && !Inbox.locked(id));
+    if (!ids.length || (kind === 'object' && !openId)) return false;
+    let file;
+    if (kind === 'object') {
+      file = objectFile(Ink.page.items, ids);
+      if (!file.objects.length) return false;
+    }
+    clipped = { kind, ids, cut, file, from: openId };
+    paintPicked();
+    return true;
+  }
+  const objectFile = (items, ids) => ({ format: 'inknotes.objects', version: 1, objects: items.filter((s) => s.t === 'obj' && ids.includes(s.id)).map((o) => ObjectNode.pack(o, items)) });
+  // A copy of a page and its ink, put into a section's list at the given place.
+  async function clonePage(page, sec, at) {
+    const auto = Inbox.isAuto(page.title);
+    const copy = { ...page, id: uid(), title: sec.id === Inbox.SECTION && auto ? Inbox.nextTitle(tree) : auto ? 'Untitled page' : page.title, created: Date.now() };
+    const data = await serial(() => Store.get('page:' + page.id));
+    if (data) await serial(async () => { const next = { ...data, items: Ink.remap(data.items, uid) }; await Sync.trackPage(copy.id, null, next); await Store.set('page:' + copy.id, next); });
+    sec.pages.splice(at, 0, copy);
+  }
+  async function cloneSection(sec, name) {
+    const copy = { ...sec, id: uid(), name, pages: [] };
+    for (const p of [...sec.pages]) await clonePage(p, copy, copy.pages.length);
+    return copy;
+  }
+  const after = (list, id) => { const i = list.findIndex((o) => o.id === id); return i < 0 ? list.length : i + 1; };
+  async function pasteItems() {
+    const { kind, ids, cut, file, from } = clipped;
+    Ink.finishText(); await flush();
+    if (kind === 'object') return pasteObjects(ids, cut, file, from);
+    const found = ids.map((id) => locate(kind, id)).filter(Boolean), nb = curBook(), sec = curSection();
+    if (!found.length || (kind === 'page' && !sec) || (kind === 'section' && !nb)) return;
+    if (cut) {
+      clipped = null;
+      const open = opened(kind), beside = ids.includes(open) ? undefined : open;
+      const there = found.every((f) => (kind === 'page' ? f.parent === sec : kind === 'section' ? f.parent === nb : true));
+      if (!beside && there) return paintPicked(); // already where it would go
+      if (kind === 'page') placePages(ids, sec.id, beside, true);
+      else if (kind === 'section') placeSections(ids, nb.id, sec ? groupOf(nb, sec) : '', beside, true);
+      else placeBooks(ids, beside, true);
+      return paintPicked();
+    }
+    if (kind === 'page') {
+      let at = after(sec.pages, tree.sel.page);
+      for (const f of found) await clonePage(f.obj, sec, at++);
+    } else if (kind === 'section') {
+      const gid = sec ? groupOf(nb, sec) : '';
+      let at = after(nb.sections, sec?.id);
+      for (const f of found) {
+        const copy = await cloneSection(f.obj, freeName(nb.sections, f.obj.name));
+        setGroup(copy, gid); nb.sections.splice(at++, 0, copy);
+      }
+    } else {
+      let at = after(tree.notebooks, nb?.id);
+      for (const { obj } of found) {
+        const gids = new Map(groupsOf(obj).map((g) => [g.id, uid()]));
+        const moved = (x) => (x.group ? { ...x, group: gids.get(x.group) || '' } : x);
+        const copy = { ...obj, id: uid(), name: freeName(tree.notebooks, obj.name), open: true, groups: groupsOf(obj).map((g) => ({ ...moved(g), id: gids.get(g.id) })), sections: [] };
+        for (const x of obj.sections) if (!Inbox.locked(x.id)) copy.sections.push(moved(await cloneSection(x, x.name)));
+        tree.notebooks.splice(at++, 0, copy);
+      }
+    }
+    Log.audit(`Pasted ${word(kind, found.length)}`);
+    reselect(); paintPicked();
+  }
+  // Pasted objects go below what is on the open page. A cut leaves its page only once the copy is saved.
+  async function pasteObjects(ids, cut, file, from) {
+    const to = openId;
+    if (!to || (cut && from === to)) return;
+    if (cut) {
+      const data = await serial(() => Store.get('page:' + from));
+      file = objectFile(data?.items || [], ids);
+      if (openId !== to) return;
+    }
+    if (!file.objects.length) return;
+    Ink.addItems(ObjectNode.unpack(Inbox.below(file, Ink.page.items), Ink.page.items, uid));
+    await flush();
+    if (cut) { clipped = null; await editPage(from, (items) => Inbox.without(items, ids)); }
+    saveTree(); Sheet.reload(); ObjectPanel.refresh(true);
+    Log.audit(`Pasted ${word('object', file.objects.length)}`);
   }
   {
     const bar = document.createElement('div'); bar.id = 'pickBar'; bar.hidden = true;
@@ -800,11 +902,15 @@
   }
   // Capture phase: these keys act on the selection before the canvas sees them.
   addEventListener('keydown', (e) => {
-    if (!picked.size && !picking) return;
-    if (e.defaultPrevented || !$('lockscreen').hidden || !$('menu').hidden || document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-    if (e.key === 'Escape') clearPicked();
-    else if (e.key === 'Delete' && !Ink.selected && picked.size > 1) trashItems(pickKind, bulk());
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') selectAll();
+    if (e.defaultPrevented || !$('lockscreen').hidden || !$('logs').hidden || !$('menu').hidden || document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    const some = picked.size || picking, kind = some ? pickKind : listKind, mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey, k = e.key.toLowerCase();
+    if (!kind) return;
+    // an object shown from its list has its ink selected, which must not block deleting the selection
+    if (k === 'escape' && some) clearPicked();
+    else if (k === 'delete' && picked.size > 1 && (pickKind === 'object' || !Ink.selected)) trashItems(pickKind, bulk());
+    else if (mod && k === 'a') selectAll(kind);
+    else if (mod && (k === 'c' || k === 'x') && !String(getSelection())) { if (!copyItems(kind, k === 'x')) return; }
+    else if (mod && k === 'v' && clipped) { if (!e.repeat) pasteItems(); }
     else return;
     e.preventDefault(); e.stopPropagation();
   }, true);
@@ -968,9 +1074,12 @@
   document.addEventListener('touchmove', (e) => { if (drag) e.preventDefault(); }, { passive: false });
   // The click that follows a drop or long press must not select or close anything.
   // On a narrow screen the notebooks get out of the way as soon as the page is touched.
+  // On a touch screen the Pencil also puts the sidebar away. That press leaves no mark, as the page moves under it.
   $('stage').addEventListener('pointerdown', (e) => {
-    if (innerWidth <= 600 && !document.body.classList.contains('nonav')) { e.preventDefault(); e.stopPropagation(); }
-    if (innerWidth < 900) document.body.classList.add('nonav');
+    const away = e.pointerType === 'pen' && matchMedia('(pointer: coarse)').matches;
+    const open = !document.body.classList.contains('nonav') && !document.body.classList.contains('full');
+    if (open && (away || innerWidth <= 600)) { e.preventDefault(); e.stopPropagation(); }
+    if (away || innerWidth < 900) document.body.classList.add('nonav');
   }, true);
   $('navOpen').onclick = () => document.body.classList.remove('nonav', 'full');
   $('navBack').onclick = () => fly($('nav').dataset.depth === '3' ? 2 : 3);
@@ -1450,6 +1559,16 @@
   }
   ObjectPanel.init({
     move: (ids) => movePicker('object', ids),
+    picked: () => (pickKind === 'object' ? picked : new Set()), clearPicked: () => clearPicked(),
+    pickClick: (e, id) => pickClick(e, 'object', id), rowMenu: (id, x, y) => rowMenu('object', id, x, y), select: (id) => selectOne('object', id),
+    listed: (ids) => {
+      shown.object = ids;
+      if (pickKind !== 'object') return paintPicked();
+      for (const id of picked) if (!ids.includes(id)) picked.delete(id);
+      if (!ids.length) picking = false;
+      paintPicked();
+    },
+    dropMany: (ids) => { Ink.dropObjects(ids); Sheet.reload(); },
     page: () => (openId ? Ink.page : null), pageId: () => openId, ask: (...args) => ask(...args),
     uid, add: (records) => { Ink.addItems(records); saveTree(); Sheet.reload(); }, deliver: (blob, name) => deliver(blob, name),
     save: (obj) => { Ink.putObject(obj); Sheet.reload(); },
@@ -1492,14 +1611,14 @@
   const theme = () => document.body.classList.toggle('light', !darkPaper);
   const toggleTheme = () => { darkPaper = !darkPaper; tree.lightPaper = !darkPaper; tree.paperAt = Date.now(); theme(); thumbs.clear(); saveTree(); renderLists(); Ink.invalidate(); toolbar(); };
   theme();
-  const help = () => ask(Inbox.shortcut.get() + ' open or close quick capture\nP pen, H marker, E eraser, L lasso, T text, V pan\nCtrl+Z undo, Ctrl+Y redo, Delete removes a selection\nPinch or Ctrl+wheel to zoom, two fingers to move\nHold or right-click a tab or page for its menu; hold and drag to move it', null);
+  const help = () => ask(Inbox.shortcut.get() + ' open or close quick capture\nP pen, H marker, E eraser, L lasso, T text, V pan\nCtrl+Z undo, Ctrl+Y redo, Delete removes a selection\nIn a list: Ctrl or Shift+click selects, Ctrl+A all, Ctrl+C, X, V copy, cut, paste\nPinch or Ctrl+wheel to zoom, two fingers to move\nHold or right-click a tab or page for its menu; hold and drag to move it', null);
   const below = (el, entries) => { const r = el.getBoundingClientRect(); menu(r.left, r.bottom + 4, entries); };
   $('template').onclick = () => Library.open();
   $('sheetBtn').onclick = () => sheetTab().click();
   $('more').onclick = () => below($('more'), [
     ['Create'], ['New section', () => { const nb = curBook(); if (nb) addSection(nb); }], ['New notebook', addBook],
     ['View'], ['Replay ink', Ink.replay], [darkPaper ? 'Light appearance' : 'Dark appearance', toggleTheme],
-    ['App'], ['Settings…', () => Settings.open(), { key: 'Ctrl+,' }], ['Activity log', () => { $('open-logs').click(); }], ['Help and shortcuts', help]
+    ['App'], ['Sync center', () => Account.center()], ['Settings…', () => Settings.open(), { key: 'Ctrl+,' }], ['Activity log', () => { $('open-logs').click(); }], ['Help and shortcuts', help]
   ]);
   $('export').onclick = () => below($('export'), [
     ['PDF'], ['This page', () => exportPdf('page')], ['This section', () => exportPdf('section')], ['This notebook', () => exportPdf('book')],
@@ -1641,7 +1760,7 @@
   const viewItems = () => [['View'], ['Zoom in', () => Ink.setZoom(Ink.zoom * 1.25)], ['Zoom out', () => Ink.setZoom(Ink.zoom / 1.25)], ['Actual size', Ink.resetZoom], ['Default view', Ink.resetView],
     ['Show sidebar', () => $('toggleNav').click(), { on: !document.body.classList.contains('nonav') }],
     ['Light appearance', toggleTheme, { on: !darkPaper }]];
-  const appItems = () => [['App'], ['Settings…', () => Settings.open(), { key: 'Ctrl+,' }], ['Activity log', () => $('open-logs').click()], ['Help and shortcuts', help]];
+  const appItems = () => [['App'], ['Sync center', () => Account.center()], ['Settings…', () => Settings.open(), { key: 'Ctrl+,' }], ['Activity log', () => $('open-logs').click()], ['Help and shortcuts', help]];
   const history = () => [['History'], ['Undo', Ink.undo, { key: 'Ctrl+Z', off: !Ink.canUndo }], ['Redo', Ink.redo, { key: 'Ctrl+Y', off: !Ink.canRedo }]];
   const toolItems = () => [['Tools'], ...[['Pen', 'pen', 'P'], ['Highlighter', 'hl', 'H'], ['Eraser', 'eraser', 'E'], ['Select', 'select', 'S'], ['Lasso', 'lasso', 'L'], ['Text', 'text', 'T'], ['Pan', 'pan', 'V']]
     .map(([n, t, key]) => [n, () => setTool(t), { key, on: s.tool === t }])];
@@ -1718,9 +1837,10 @@
     if (innerWidth <= 600 && e.target.closest('.item.section') && !e.target.closest('button')) $('nav').dataset.depth = 2;
   });
   $('pageList').addEventListener('click', (e) => {
-    if (innerWidth <= 600 && e.target.closest('.item.page') && !e.target.closest('button')) document.body.classList.add('nonav');
+    if (innerWidth <= 600 && !picking && !e.target.closest('.picked') && e.target.closest('.item.page') && !e.target.closest('button')) document.body.classList.add('nonav');
   });
   choose(Math.min(1, pens().length - 1)); keepPrefs(); toolbar(); renderLists(); openPage();
+  PhoneUI.ready({ select: (kind) => { startPicking(kind); picking = true; paintPicked(); }, clear: () => clearPicked() });
   // A template opens on the canvas like a page: draw on it, and it saves and syncs by itself.
   async function editTemplate(t) {
     Ink.finishText(); await flush();

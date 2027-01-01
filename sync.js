@@ -73,6 +73,28 @@ const Sync = (() => {
     }).catch(console.warn);
   }
 
+  // ---------- live transfers (this session), for the sync center ----------
+  const jobs = [], speed = { up: 0, down: 0 };
+  let net = null, seq = 0; // the request on the wire now
+  function job(dir, key, props) {
+    let j = jobs.find((x) => x.dir === dir && x.key === key && x.status !== 'done');
+    if (!j) { j = { uid: ++seq, dir, key, size: 0, status: 'queued' }; jobs.unshift(j); if (jobs.length > 200) jobs.length = 200; }
+    return Object.assign(j, props, { at: Date.now() });
+  }
+  const dropJobs = (test) => { for (let i = jobs.length - 1; i >= 0; i--) if (test(jobs[i])) jobs.splice(i, 1); };
+  // Reads the answer piece by piece, so a download shows how far it is and how fast.
+  async function read(res, live) {
+    if (!res.body?.getReader) return res.text();
+    const reader = res.body.getReader(), decoder = new TextDecoder();
+    let text = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      text += decoder.decode(value, { stream: true });
+      if (live) { live.got += value.length; changed(); }
+    }
+  }
+
   async function call(action, payload = {}, urgent = false) {
     const c = await connection(), began = Date.now();
     if (!c.url) throw new Error('Not connected.');
@@ -80,13 +102,18 @@ const Sync = (() => {
     try {
       // No Content-Type header: a "simple" request, so Apps Script needs no CORS preflight.
       const body = JSON.stringify({ action, pass: c.pass, tok: c.tok || '', dev: deviceName(), src: id, ...payload });
+      const live = /^(delta|pages?)$/.test(action) ? (net = { phase: 'send', out: bytes(body), got: 0, began }) : null;
+      if (live) changed();
       const res = await fetch(c.url, { method: 'POST', body, keepalive: urgent && body.length < 60000, signal: AbortSignal.timeout?.(90000) });
-      text = await res.text();
+      // An upload cannot be watched as it goes (Apps Script refuses the preflight), so its speed is measured up to the answer.
+      if (live) { speed.up = live.out / Math.max(0.05, (Date.now() - began) / 1000); live.phase = 'receive'; live.since = Date.now(); changed(); }
+      text = await read(res, live);
+      if (live) { speed.down = bytes(text) / Math.max(0.05, (Date.now() - live.since) / 1000); net = null; }
       // Delta and page requests run on every check, so they are pings; sign-in actions are not.
       if (action !== 'presence') Log.debug(`POST ${action} ${res.status} · ${Date.now() - began} ms · sent ${size(bytes(body))}, received ${size(bytes(text))}`, 'api', /^(delta|pages?)$/.test(action) ? 'ping' : 'system');
       if (action !== 'presence') record(null, bytes(body), bytes(text));
       traffic.up += bytes(body); traffic.down += bytes(text);
-    } catch (e) { Log.warn(`[API] ${action} did not reach Apps Script after ${Date.now() - began} ms: ${e.name}`, 'api'); throw new Error('Network error. Check your connection and the web app link.'); }
+    } catch (e) { net = null; Log.warn(`[API] ${action} did not reach Apps Script after ${Date.now() - began} ms: ${e.name}`, 'api'); throw new Error('Network error. Check your connection and the web app link.'); }
     let data;
     try { data = JSON.parse(text); } catch { Log.error(`[API] ${action} failed: Apps Script returned a web page`, 'api'); throw new Error('Apps Script returned a web page. Use the /exec link and set access to "Anyone".'); }
     if (data.mfa && c.tok) { Log.warn('[API] The sign-in expired: an e-mail code is needed again', 'auth'); await saveConnection({ tok: '' }); hooks.lock?.(); }
@@ -278,7 +305,15 @@ const Sync = (() => {
     const { out, size, left } = nextBatch(rows), changes = {};
     for (const [id, path, entry] of out) (changes[id] ||= {})[path] = entry;
     const from = { ...traffic };
+    const known = await get('base', {});
+    const label = (id, fields) => (id.startsWith('pref-') ? `Settings: ${id.slice(5)}` : known[id]?.name || fields?.name || 'Item');
+    const sending = Object.entries(changes).map(([id, f]) => job('up', `tree:${id}`, { name: label(id, { name: f.name?.[0] }), what: 'Notebooks and settings', size: bytes(JSON.stringify(f)), status: 'active' }));
     const r = await exchange('delta', { since: await get('cursor', 0) }, changes, size, urgent);
+    for (const j of sending) Object.assign(j, { status: 'done', speed: speed.up, at: Date.now() });
+    for (const id of new Set(r.changes.map(([key]) => key))) {
+      const mine = r.changes.filter(([key]) => key === id), fields = Object.fromEntries(mine.map(([, path, value]) => [path, value]));
+      job('down', `tree:${id}`, { name: label(id, fields), what: 'Notebooks and settings', size: bytes(JSON.stringify(mine)), status: 'done', speed: speed.down });
+    }
     if (out.length || r.changes.length) busy = true;
     if (out.length || r.changes.length) Log.info(`[Run] Notebook list synced: ${out.length} sent, ${r.changes.length} received`, 'sync', 'sync');
     // History is split into settings and notebooks; both still share this one compressed request.
@@ -343,6 +378,20 @@ const Sync = (() => {
     const ids = new Set(keys.filter((k) => k.startsWith('dirty:')).map((k) => k.slice(6)));
     for (const [id, r] of Object.entries(base)) if (!asleep(base, id) && r.ink > (await get('rev:' + id, 0))) ids.add(id);
     const queue = [...ids].filter((id) => !base[id]?.gone);
+    const what = 'Page ink and text';
+    for (const id of queue) {
+      const name = base[id]?.name || 'Page';
+      if (keys.includes('dirty:' + id)) job('up', `ink:${id}`, { name, what, size: bytes(JSON.stringify(await get('dirty:' + id, {}))), status: 'queued' });
+      if (base[id]?.ink > (await get('rev:' + id, 0))) job('down', `ink:${id}`, { name, what, status: 'queued' });
+    }
+    // Moves a page's rows along once its answer is in.
+    const settle = async (page, answer) => {
+      const key = `ink:${page.id}`, name = (await get('base', {}))[page.id]?.name || 'Page';
+      if (answer.gone) return dropJobs((j) => j.key === key && j.status !== 'done');
+      if (page.out.length) job('up', key, { name, what, status: page.left > 0 ? 'queued' : 'done', speed: speed.up });
+      if (answer.changes.length) job('down', key, { name, what, size: bytes(JSON.stringify(answer.changes)), status: 'done', speed: speed.down });
+      else dropJobs((j) => j.dir === 'down' && j.key === key && j.status !== 'done');
+    };
     while (queue.length && !halted()) {
       const batch = [];
       let total = 0;
@@ -351,10 +400,14 @@ const Sync = (() => {
         batch.push({ id, ...next, since: await get('rev:' + id, 0) });
         total += next.size;
       }
+      for (const j of jobs) if (j.status !== 'done' && batch.some((p) => j.key === `ink:${p.id}`)) j.status = 'active';
+      changed();
       const ink = ({ out }) => (out.length ? { p: Object.fromEntries(out.map(([key, [value, t]]) => [key, [pack(value), t]])) } : {});
       if (onePerRequest) {
         const [page] = batch;
-        await applyPage(page, await exchange('page', { id: page.id, since: page.since }, ink(page), page.size, urgent));
+        const answer = await exchange('page', { id: page.id, since: page.since }, ink(page), page.size, urgent);
+        await applyPage(page, answer);
+        await settle(page, answer);
       } else {
         let r;
         try {
@@ -363,14 +416,14 @@ const Sync = (() => {
           if (!/^Unknown action/.test(e.message)) throw e;
           onePerRequest = true; queue.unshift(...batch.map((p) => p.id)); continue;
         }
-        for (const page of batch) await applyPage(page, r.pages[page.id]);
+        for (const page of batch) { await applyPage(page, r.pages[page.id]); await settle(page, r.pages[page.id]); }
       }
       queue.push(...batch.filter((p) => p.left > 0).map((p) => p.id));
     }
   }
 
   let state = 'Sync', problem = '';
-  const status = (text) => { state = text; $('syncState').textContent = paused && text !== 'Syncing' ? 'Paused' : text; changed(); };
+  const status = (text) => { state = text; changed(); };
   let quiet = 0, busy = false; // checks in a row that moved nothing
   // What the running sync has moved so far, for the progress bar.
   let progress = null, manualRun = false;
@@ -384,6 +437,7 @@ const Sync = (() => {
     return { done: 0, total, label: 'Checking for changes' };
   }
   let running = null, again = false, timer = 0, retryAt = 0, failures = 0, last = 0;
+  let lastAt = Number(localStorage.getItem('inknotes.lastSync')) || 0; // last finished sync, kept across restarts
   // Only one tab talks to Drive at a time, so two never fight over the queue.
   const locked = (job) => (navigator.locks ? navigator.locks.request('inknotes-sync', job) : job());
   function run(urgent = false, manual = false) {
@@ -402,6 +456,8 @@ const Sync = (() => {
       await syncPages(urgent);
       quiet = busy ? 0 : Math.min(quiet + 1, 2);
       last = Date.now(); failures = retryAt = 0; problem = '';
+      if (!halted()) dropJobs((j) => j.status !== 'done');
+      if (!halted()) { lastAt = last; localStorage.setItem('inknotes.lastSync', String(last)); }
       status(halted() ? 'Sync' : 'Synced');
       Log.debug(`[Run] Sync check finished · ${Date.now() - started} ms`, 'sync', 'ping');
     }).catch((e) => {
@@ -409,6 +465,7 @@ const Sync = (() => {
       console.warn('Sync failed:', e);
       Log.error(`[Run] Sync failed (attempt ${failures + 1}): ${e.message}`, 'sync', 'sync');
       problem = e.message;
+      for (const j of jobs) if (j.status === 'active') Object.assign(j, { status: 'failed', error: e.message });
       record({ text: e.message, error: true });
       retryAt = Date.now() + Math.min(300000, 5000 * 2 ** failures++);
       status(conn?.tok ? 'Offline' : 'Sign in');
@@ -442,14 +499,14 @@ const Sync = (() => {
     const base = await get('base', {}), keys = await Store.keys(), up = [], down = [];
     for (const [id, fields] of Object.entries(await get('dirty', {}))) {
       const what = fields.gone ? 'deleted' : fields.name && fields.kind ? 'new' : Object.keys(fields).map((f) => ({ name: 'renamed', order: 'reordered', parent: 'moved', template: 'template', color: 'colour' })[f] || f).join(', ');
-      up.push({ type: 'list', kind: base[id]?.kind, name: id.startsWith('pref-') ? `Settings: ${id.slice(5)}` : base[id]?.name || 'Item', what: id.startsWith('pref-') ? 'changed' : what, size: JSON.stringify(fields).length });
+      up.push({ key: `tree:${id}`, type: 'list', kind: base[id]?.kind, name: id.startsWith('pref-') ? `Settings: ${id.slice(5)}` : base[id]?.name || 'Item', what: id.startsWith('pref-') ? 'changed' : what, size: JSON.stringify(fields).length });
     }
     for (const key of keys.filter((k) => k.startsWith('dirty:'))) {
       const entries = Object.entries(await get(key, {})), removed = entries.filter(([, v]) => v[0] === null).length;
-      up.push({ type: 'ink', name: base[key.slice(6)]?.name || 'Page', what: `${entries.length - removed} changed${removed ? `, ${removed} erased` : ''}`,
+      up.push({ key: `ink:${key.slice(6)}`, type: 'ink', name: base[key.slice(6)]?.name || 'Page', what: `${entries.length - removed} changed${removed ? `, ${removed} erased` : ''}`,
         size: JSON.stringify(entries.map(([k, [v, t]]) => [k, pack(v), t])).length });
     }
-    for (const [id, r] of Object.entries(base)) if (!r.gone && !asleep(base, id) && r.ink > (await get('rev:' + id, 0))) down.push({ name: r.name || 'Page', what: 'newer ink on Drive' });
+    for (const [id, r] of Object.entries(base)) if (!r.gone && !asleep(base, id) && r.ink > (await get('rev:' + id, 0))) down.push({ key: `ink:${id}`, name: r.name || 'Page', what: 'newer ink on Drive' });
     return { up, down };
   }
   let soonPanel = 0;
@@ -458,6 +515,7 @@ const Sync = (() => {
   function setPaused(on, minutes) {
     clearTimeout(resumeTimer);
     paused = on;
+    if (on) manualRun = false; // also stops a run started by hand, after its current request
     localStorage.setItem('inknotes.syncPaused', on ? '1' : '0');
     localStorage.setItem('inknotes.syncResumeAt', on && minutes ? Date.now() + minutes * 60000 : 0);
     Log.info(on ? `Sync paused${minutes ? ` for ${minutes} minutes` : ''}` : 'Sync resumed', 'sync', 'audit');
@@ -490,11 +548,16 @@ const Sync = (() => {
 
   return {
     pack, start, build, buildBin, buildTemplates, trackTree, trackPage, remove, flush: () => { if (navigator.onLine) run(true); },
-    hooks, id, deviceName, kindName, call, connection, saveConnection, waiting, size, moved, poke, setPaused,
+    hooks, id, deviceName,
+    // How many items still have to upload; cheap enough for the status button.
+    pending: async () => Object.keys(await get('dirty', {})).length + (await Store.keys()).filter((k) => k.startsWith('dirty:')).length,
+    kindName, call, connection, saveConnection, waiting, size, moved, poke, setPaused,
     syncNow: () => { failures = retryAt = 0; return run(false, true); },
+    transfers: () => ({ jobs, speed, net }),
+    clearTransfers: () => { dropJobs((j) => j.status === 'done'); changed(); },
     activity: () => get('synclog', { up: 0, down: 0, saved: 0, rows: [] }),
     clearActivity: async () => { await Store.set('synclog', { ...(await get('synclog', { up: 0, down: 0, saved: 0 })), rows: [] }); changed(); },
     status: () => status(state),
-    get info() { return { state, problem, paused, last, progress, retryAt, failures, resumeAt: Number(localStorage.getItem('inknotes.syncResumeAt')) || 0 }; }
+    get info() { return { state, problem, paused, last: lastAt, next: Math.max(retryAt, last + (hooks.live ? 300000 : 60000 * (1 + quiet))), progress, retryAt, failures, resumeAt: Number(localStorage.getItem('inknotes.syncResumeAt')) || 0 }; }
   };
 })();

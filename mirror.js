@@ -53,9 +53,9 @@
     chain = chain.then(async () => {
       if (all) { // at start, and after a restore: everything, and files of vanished pages go
         all = false; pages.clear();
-        const pages = (await Store.keys()).filter((k) => k.startsWith('page:'));
-        await window.mirror.keep(pages.map((k) => k.slice(5)));
-        waiting.add('base'); pages.forEach((k) => waiting.add(k));
+        const keys = (await Store.keys()).filter((k) => k.startsWith('page:'));
+        await window.mirror.keep(keys.map((k) => k.slice(5)));
+        waiting.add('base'); keys.forEach((k) => waiting.add(k));
       }
       const changed = waiting.size;
       for (const key of [...waiting]) {
@@ -63,7 +63,7 @@
         try { await copy(key); } catch (e) { Log.warn(`Could not write the data folder copy of ${key}: ${e.message}`, 'storage'); }
       }
       if (changed) try { await folders(); } catch (e) { Log.warn(`Could not write the data folders: ${e.message}`, 'storage'); }
-    });
+    }).catch((e) => { all = true; Log.warn(`Could not write the data folder copy: ${e.message}`, 'storage'); }); // tried again in full at the next save
   }
 
   const { set, del, replaceAll } = Store;

@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="ipad.css">
   <link rel="stylesheet" href="sidebar.css">
   <link rel="stylesheet" href="manager.css">
+  <link rel="stylesheet" href="phone.css">
   <link rel="icon" href="assets/icon.png">
   <link rel="apple-touch-icon" href="assets/icon.png">
   <link rel="manifest" href="manifest.webmanifest">
@@ -23,7 +24,7 @@
     <div class="bar1">
       <div id="brand"><button id="searchBtn" class="round" data-icon="search" title="Search pages"></button><input id="search" type="search" placeholder="Search pages" autocomplete="off"><span id="winTitle">Ink Notes</span></div>
       <nav id="rtabs"><button type="button" data-rtab="home">Home</button><button type="button" data-rtab="insert">Insert</button><button type="button" data-rtab="draw" class="on">Draw</button><button type="button" data-rtab="view">View</button><button type="button" data-rtab="objects">Objects</button><button type="button" data-rtab="sheet">Sheet</button><button type="button" data-rtab="manager">Manager</button></nav>
-      <div id="actions"><div class="pill"><button id="devchip" type="button" title="Connected devices" hidden></button><button id="sync" data-icon="sync" title="Sync"><small id="syncState">Sync</small></button><button id="export" data-icon="share" title="Export, import and backup"></button><button id="settingsBtn" data-icon="gear" title="Settings"></button><button id="more" data-icon="more" title="More"></button><button id="toggleNav" data-icon="expand" title="Show or hide notebooks"></button></div></div>
+      <div id="actions"><div class="pill"><button id="sync" data-icon="sync" title="Sync"><small id="syncState">Sync</small><span id="syncMark" aria-hidden="true"></span></button><button id="export" data-icon="share" title="Export, import and backup"></button><button id="settingsBtn" data-icon="gear" title="Settings"></button><button id="more" data-icon="more" title="More"></button><button id="toggleNav" data-icon="expand" title="Show or hide notebooks"></button></div></div>
     </div>
     <div class="bar2">
       <div id="history"><button id="undo" data-icon="undo" title="Undo (Ctrl+Z)"></button><button id="redo" data-icon="redo" title="Redo (Ctrl+Y)"></button></div>
@@ -199,6 +200,7 @@
   <script src="trash.js"></script>
   <script src="undo.js"></script>
   <script src="update.js"></script>
+  <script src="phone.js"></script>
   <script src="app.js"></script>
   <script src="detect.js"></script>
 </body>

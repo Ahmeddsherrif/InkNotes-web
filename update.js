@@ -17,14 +17,30 @@ const AppUpdate = (() => {
     if (window.desktop || !('serviceWorker' in navigator)) return;
     $('sdnav').querySelector('[data-tab=update]').hidden = false;
     const button = $('o_update'), say = (text) => { $('o_update_s').textContent = text; };
-    const version = async () => {
-      const name = (await caches.keys()).find((n) => n.startsWith('inknotes-shell-'));
-      $('o_version').textContent = name ? `Version ${name.slice(15)}` : 'Version unknown';
+    const installed = async () => (await caches.keys()).find((n) => n.startsWith('inknotes-shell-'));
+    const loaded = installed(); // the version this page is running, even if a newer one downloads later
+    // The version on the server, read past every cache.
+    const newest = async () => {
+      const res = await within(fetch(`sw.js?check=${Date.now()}`, { cache: 'no-store' }), 15000);
+      const name = res.ok && (await res.text()).match(/'(inknotes-shell-[^']+)'/)?.[1];
+      if (!name) throw new Error('the server did not answer');
+      return name;
     };
-    $('settingsBtn').addEventListener('click', version);
+    const LATEST = 'You are on the latest version.';
+    const check = async () => {
+      const name = await loaded;
+      $('o_version').textContent = name ? `Version ${name.slice(15)}` : 'Version unknown';
+      say('Checking for a newer version…');
+      try { say((await newest()) === name ? LATEST : 'A newer version is available. Tap Update now.'); }
+      catch { say('Could not check for a newer version. Connect to the internet and try again.'); }
+    };
+    $('settingsBtn').addEventListener('click', check);
+    $('sdnav').querySelector('[data-tab=update]').addEventListener('click', check);
     button.onclick = async () => {
-      button.disabled = true; say('Downloading the latest app…');
+      button.disabled = true; say('Checking for a newer version…');
       try {
+        if ((await newest()) === await loaded) { say(LATEST); button.disabled = false; return; }
+        say('Downloading the latest app…');
         await within((async () => {
           const reg = await navigator.serviceWorker.getRegistration();
           if (!reg) throw new Error('the offline copy is not installed yet');

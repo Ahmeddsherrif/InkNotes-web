@@ -24,7 +24,7 @@ const Ink = (() => {
   let lastPen = 0, lastHover = 0, editing = null, frame = 0;
   let penDown = false, penUsed = false, gesture = null; // gesture: where the view was when fingers landed
   // True while the pen is writing or has only just lifted: every finger and palm is ignored.
-  const penBusy = () => penDown || Date.now() - lastPen < 900;
+  const penBusy = () => penDown || Date.now() - lastPen < 500;
   const capture = (id) => { try { stage.setPointerCapture(id); } catch { /* the pointer already ended */ } };
   const hooks = { change() {}, state() {}, header() {}, draft() {}, removed() {} };
   let clip = '';
@@ -281,7 +281,14 @@ const Ink = (() => {
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) track.addEventListener(type, () => { if (bar.drag) { bar.drag = null; track.classList.remove('on'); invalidate(); } });
     return bar;
   });
+  // Touch screens only show the bars while the page moves (see the style sheet).
+  let seenAt = '', barTimer = 0;
   function updateBars() {
+    const at = `${view.x} ${view.y} ${view.z}`;
+    if (at !== seenAt) {
+      seenAt = at; stage.classList.add('scrolling');
+      clearTimeout(barTimer); barTimer = setTimeout(() => stage.classList.remove('scrolling'), 800);
+    }
     for (const bar of bars) {
       const y = bar.axis === 'y', screen = (y ? H : W) / view.z, start = y ? -20 : -40;
       let ink = 0;
@@ -984,13 +991,17 @@ const Ink = (() => {
     }
     if (e.pointerType === 'touch') {
       // A pen lift that Safari never reported must not leave fingers ignored for good.
-      if (penDown && Date.now() - lastPen > 10000) { penDown = false; if (action && !action.touch) end(); }
+      if (penDown && Date.now() - lastPen > 3000) { penDown = false; if (action && !action.touch) end(); }
       if ((action && !action.touch) || penBusy() || Math.max(e.width, e.height) > (penUsed ? 60 : 90)) return; // palm: stricter once a pen is in use
+    }
+    // A palm that came to rest between words must not turn the next finger's scroll into a pinch.
+    if (e.pointerType === 'touch' && penUsed && !action) {
+      for (const [id, t] of touches) if (Date.now() - t.t > 700 && Math.hypot(t.x - t.sx, t.y - t.sy) < 14) touches.delete(id);
     }
     if (!touches.size && doubleTap(e)) return;
     if (e.pointerType === 'touch') {
       if (!touches.size) gesture = { t: Date.now(), view: { ...view } };
-      touches.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: Date.now() });
       capture(e.pointerId);
       const at = () => { rect = null; return world(e); };
       const picks = settings.tool === 'text' || (settings.tool === 'select' && (() => {
@@ -1057,6 +1068,18 @@ const Ink = (() => {
     if ([...e.touches].some((t) => t.touchType !== 'stylus') || !touches.size) return;
     if (action?.touch) end();
     touches.clear(); pinch = null;
+  }, true);
+
+  // Safari can lose the Pencil's lift on the canvas, which left every finger ignored. Catch it anywhere.
+  const penLifted = () => {
+    if (!penDown) return;
+    penDown = false; lastPen = Date.now();
+    if (action && !action.touch) end();
+  };
+  for (const name of ['pointerup', 'pointercancel']) addEventListener(name, (e) => { if (e.pointerType === 'pen') setTimeout(penLifted); }, true);
+  for (const name of ['touchend', 'touchcancel']) document.addEventListener(name, (e) => {
+    const stylus = (list) => [...list].some((t) => t.touchType === 'stylus');
+    if (stylus(e.changedTouches) && !stylus(e.touches)) setTimeout(penLifted);
   }, true);
 
   // ---- the ink dot that replaces the mouse pointer ----
@@ -1225,6 +1248,12 @@ const Ink = (() => {
     dropObject(id) {
       const del = page.items.filter((s) => s.id === id);
       page.items = page.items.filter((s) => s.id !== id); const op = { del }; commit(op); invalidate(); deleted('object', op);
+    },
+    // Several objects as one undo step; their ink stays.
+    dropObjects(ids) {
+      const del = page.items.filter((s) => ids.includes(s.id));
+      if (!del.length) return;
+      page.items = page.items.filter((s) => !del.includes(s)); selection = []; const op = { del }; commit(op); invalidate(); hooks.state(); deleted('object', op);
     },
     focusObject(id) {
       selection = page.items.filter((s) => s.o === id);
