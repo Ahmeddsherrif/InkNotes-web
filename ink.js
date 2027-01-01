@@ -1,7 +1,9 @@
 import { captured } from './lasso.js';
 import { Bus } from './events.js';
 import { drawTemplate, isDark } from './templates.js';
+import { Slots } from './slot-model.js';
 import { Model } from './model.js';
+import { InsertSpace } from './insert-space.js';
 import { createDrag, edgePull, inBox, parts } from './selection.js';
 // Ink canvas: pen/tablet drawing, palm rejection, pan and pinch zoom, eraser, lasso, text.
 export const Ink = (() => {
@@ -16,13 +18,14 @@ export const Ink = (() => {
     if (!ahead) return;
     tg.setTransform(1, 0, 0, 1, 0, 0); tg.clearRect(...ahead); ahead = null;
   }
-  const settings = { tool: 'pen', color: '#1b1b1f', size: { pen: 3, hl: 20, eraser: 14, text: 20 }, eraseMode: 'stroke', finger: false };
+  const settings = { tool: 'pen', color: '#1b1b1f', size: { pen: 3, hl: 20, eraser: 14, text: 20 }, eraseMode: 'stroke' };
   // Pen pressure is a choice of this device, because every pen and tablet feels different.
   settings.pen = { on: true, strength: 100, feel: 0 };
   try { Object.assign(settings.pen, JSON.parse(localStorage.getItem('inknotes.pen'))); } catch { /* private mode */ }
   let page = null, header = {}, W = 1, H = 1, dpr = 1;
   let view = { x: 0, y: 0, z: 1 };
   let undo = [], redo = [], selection = [];
+  let layoutOn = false; // zones, rows and columns are only ever seen on the Layout tab
   let hid = null, hidPage = null; // hidden object ids, cleared by invalidate()
   let action = null; // the pen or mouse gesture in progress
   const touches = new Map();
@@ -41,9 +44,11 @@ export const Ink = (() => {
   let rect = null; // cached while a stroke is being drawn
   const world = (e) => { const r = rect || stage.getBoundingClientRect(); return { x: (e.clientX - r.left) / view.z + view.x, y: (e.clientY - r.top) / view.z + view.y }; };
   const setTransform = (g) => g.setTransform(dpr * view.z, 0, 0, dpr * view.z, Math.round(-view.x * view.z * dpr), Math.round(-view.y * view.z * dpr));
+  let veil = new Set(); // object ids a layout filter is hiding from view
   let only = null, dim = null; // only: object ids the objects view is filtering to
   let paperNow = null; // set while painting a preview or an export
-  const shown = (c) => { const t = paperNow || page?.template; if (!t) return c; return isDark(t) ? (c === '#1b1b1f' ? '#f2f2f2' : c) : c === '#ffffff' ? '#1b1b1f' : c; };
+  let markTemplate = false, tint = null; // on the Objects tab, template ink is drawn in faded grey
+  const shown = (c) => { if (tint) return tint; const t = paperNow || page?.template; if (!t) return c; return isDark(t) ? (c === '#1b1b1f' ? '#f2f2f2' : c) : c === '#ffffff' ? '#1b1b1f' : c; };
 
   const drawn = new WeakMap(); // stroke -> { key, runs: [[width, Path2D]] }
   function runs(s) {
@@ -87,7 +92,7 @@ export const Ink = (() => {
     if (from === 1 && !open) s = smooth(s);
     const p = s.p, n = p.length / 3;
     g.lineCap = g.lineJoin = 'round';
-    const rainbow = s.c === 'rainbow', hue = (i) => `hsl(${(i * 7) % 360} 90% 60%)`;
+    const rainbow = s.c === 'rainbow' && !tint, hue = (i) => `hsl(${(i * 7) % 360} 90% 60%)`;
     g.strokeStyle = g.fillStyle = rainbow ? hue(0) : shown(s.c);
     if (s.sh) { // shapes keep sharp corners
       g.lineWidth = s.w; g.beginPath(); g.moveTo(p[0], p[1]);
@@ -128,6 +133,7 @@ export const Ink = (() => {
   }
 
   function bounds(s) {
+    if (s.slot === 1) return { x0: s.x, y0: s.y, x1: s.x + s.w, y1: s.y + s.h };
     if (s.t === 'obj') return { x0: Infinity, y0: -Infinity, x1: -Infinity, y1: -Infinity }; // a record, not ink
     if (s.t === 'text') {
       const lines = s.s.split('\n');
@@ -142,6 +148,8 @@ export const Ink = (() => {
   }
 
   function drawItem(g, s) {
+    const seen = layoutOn && g === bg; // never in a picture, a PDF or a thumbnail
+    if (s.slot === 1 || s.line) { if (!seen) return; if (s.slot === 1) return drawSlot(g, s, s.tint); }
     if (s.t === 'obj') return;
     if (s.t !== 'text') return drawStroke(g, s);
     g.fillStyle = shown(s.c); g.font = `${s.size}px -apple-system, "Segoe UI", sans-serif`; g.textBaseline = 'top';
@@ -149,11 +157,23 @@ export const Ink = (() => {
     g.textBaseline = 'alphabetic';
   }
 
+  // The one colour of rows, columns and zones: the theme's accent, as in layout.css.
+  const laneColour = () => (document.body.classList.contains('light') ? '#7a45b0' : '#c5a8e6');
+
+  // A placeholder: a soft rounded frame. Names are drawn over it as chips that can be dragged (layout-handles.js).
+  function drawSlot(g, s, colour) {
+    const { x, y, w, h } = s, own = colour || laneColour();
+    g.beginPath(); if (g.roundRect) g.roundRect(x + 2, y + 2, w - 4, h - 4, 10); else g.rect(x + 2, y + 2, w - 4, h - 4);
+    g.fillStyle = `${own}0d`; g.fill?.();
+    g.strokeStyle = `${own}38`; g.lineWidth = 1; g.stroke();
+  }
+
   // Paper, title and items inside a rectangle of page coordinates.
   function paint(g, rect, items = page.items, paper = page.template, head = header) {
     paperNow = paper;
     const hid = Model.hiddenIds(items);
-    if (hid.size) items = items.filter((s) => !hid.has(s.o));
+    if (hid.size) items = items.filter((s) => !hid.has(s.o) && !hid.has(s.id));
+    if (veil.size && g === bg) items = items.filter((s) => !veil.has(s.o)); // on screen only, never in exports
     drawTemplate(g, paper, rect);
     const dark = isDark(paper);
     // Title, rule, then date and time in two columns: measured from OneNote on iPad at 100%.
@@ -169,11 +189,28 @@ export const Ink = (() => {
       if (s === editing?.found) continue;
       const b = bounds(s), m = 40;
       if (b.x1 + m < rect.x0 || b.x0 - m > rect.x1 || b.y1 + m < rect.y0 || b.y0 - m > rect.y1) continue;
-      g.globalAlpha = dim && !dim.has(s.o) ? 0.1 : 1;
+      const faded = markTemplate && s.tp && g === bg; // on screen only
+      tint = faded ? (dark ? '#8b94a3' : '#8d96a5') : null;
+      g.globalAlpha = (dim && !dim.has(s.o) ? 0.1 : 1) * (faded ? 0.5 : 1);
       drawItem(g, s);
+      tint = null;
     }
     g.globalAlpha = 1;
+    if (layoutOn && g === bg) drawBands(g, items);
     paperNow = null;
+  }
+
+  // Rows and columns as ghost lanes in one colour and strength, so each crossing reads darker.
+  // An an area below or beside a splitter has lanes that start at it.
+  function drawBands(g, items) {
+    for (const r of Slots.bandRects(items)) {
+      g.save();
+      g.fillStyle = g.strokeStyle = r.band.tint || laneColour();
+      g.beginPath(); g.roundRect(r.x + 2, r.y + 2, Math.max(0, r.w - 4), Math.max(0, r.h - 4), 8);
+      g.globalAlpha = 0.04; g.fill();
+      g.globalAlpha = 0.22; g.lineWidth = 1 / view.z; g.stroke();
+      g.restore();
+    }
   }
 
   // Object name tags: a small pill beside each object, the same size on screen at any zoom.
@@ -187,7 +224,7 @@ export const Ink = (() => {
     const k = 1 / view.z, h = 17 * k, gap = 7 * k;
     bg.save();
     bg.font = `600 ${11 * k}px system-ui, sans-serif`; bg.textBaseline = 'middle'; bg.textAlign = 'left';
-    for (const { obj: o, strokes: own } of Model.withInk(page.items, (x) => x.name && !x.hide && (!only || only.has(x.id)))) {
+    for (const { obj: o, strokes: own } of Model.withInk(page.items, (x) => x.name && !x.hide && !x.hb && !veil.has(x.id) && (!only || only.has(x.id)))) {
       const b = union(own), auto = tagMode === 'compact' && /^Object (\d+)$/.exec(o.name);
       let text = auto ? auto[1] : o.name;
       if (tagMode === 'compact' && text.length > 14) text = `${text.slice(0, 13)}…`;
@@ -286,7 +323,7 @@ export const Ink = (() => {
     }
     return pts.flatMap((q) => [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, 0.5]);
   }
-  // The ruler: a straight line that snaps to level, upright and diagonal.
+  // Line shapes: a straight line that snaps to level, upright and diagonal.
   function straight(a, b) {
     const d = Math.atan2(b.y - a.y, b.x - a.x), step = Math.PI / 4, snap = Math.round(d / step) * step;
     if (Math.abs(d - snap) > 0.07) return b;
@@ -333,7 +370,7 @@ export const Ink = (() => {
       const y = bar.axis === 'y', screen = (y ? H : W) / view.z, start = y ? -20 : -40;
       let ink = 0;
       const hid = Model.hiddenIds(page.items);
-      for (const s of page.items) { if (s.t === 'obj' || hid.has(s.o)) continue; const b = bounds(s); ink = Math.max(ink, y ? b.y1 : b.x1); }
+      for (const s of page.items) { if ((s.t === 'obj' && !s.slot) || hid.has(s.o) || hid.has(s.id)) continue; const b = bounds(s); ink = Math.max(ink, y ? b.y1 : b.x1); }
       const end = Math.max(ink + screen * (y ? 0.5 : 0.1), view[bar.axis] + screen * (y ? 1.25 : 1));
       const length = (y ? bar.track.clientHeight : bar.track.clientWidth) || 1;
       const size = Math.max(32, length * Math.min(1, screen / (end - start))), room = Math.max(1, end - start - screen);
@@ -418,7 +455,9 @@ export const Ink = (() => {
 
 
   // ---- history ----
-  function commit(op) { undo.push(op); if (undo.length > 200) undo.shift(); redo = []; hooks.change(); hooks.state(); }
+  function commit(op) {
+    op.add?.forEach((s) => { s.id ||= Model.uid(); }); // layouts tell records apart by id, before the first save too
+    undo.push(op); if (undo.length > 200) undo.shift(); redo = []; hooks.change(); hooks.state(); }
   function apply(op, back) {
     if (op.set) {
       for (const [s, before, after] of op.set) { const v = back ? before : after; if (v === undefined) delete s.o; else s.o = v; }
@@ -429,6 +468,7 @@ export const Ink = (() => {
       for (const { strokes, dx, dy } of op.moves) strokes.forEach((s) => shift(s, (back ? -dx : dx), (back ? -dy : dy)));
     } else if (op.move) {
       const k = back ? -1 : 1; op.move.forEach((s) => shift(s, k * op.dx, k * op.dy));
+      if (op.add) { const add = back ? op.del : op.add, del = back ? op.add : op.del; page.items = page.items.filter((s) => !del.includes(s)).concat(add); hid = null; }
     } else {
       const add = back ? op.del : op.add, del = back ? op.add : op.del;
       if (del) page.items = page.items.filter((s) => !del.includes(s));
@@ -459,12 +499,11 @@ export const Ink = (() => {
 
   // ---- eraser and lasso ----
   const off = (s) => { // ink of a hidden object
-    if (!s.o) return false;
     if (!hid || hidPage !== page) { hidPage = page; hid = Model.hiddenIds(page.items); }
-    return hid.has(s.o);
+    return hid.has(s.o) || hid.has(s.id) || veil.has(s.o) || (!!s.line && !layoutOn);
   };
   function near(s, pt, r) {
-    if (off(s)) return false;
+    if (off(s) || s.t === 'obj') return false;
     const b = bounds(s);
     if (pt.x < b.x0 - r - 20 || pt.x > b.x1 + r + 20 || pt.y < b.y0 - r - 20 || pt.y > b.y1 + r + 20) return false;
     if (s.t === 'text') return true;
@@ -571,7 +610,7 @@ export const Ink = (() => {
     if (hit) return grouped([hit]);
     if (!quiet) return null;
     const size = (b) => (b.x1 - b.x0) * (b.y1 - b.y0);
-    const under = Model.withInk(page.items, (o) => !o.hide && (!only || only.has(o.id)))
+    const under = Model.withInk(page.items, (o) => !o.hide && !veil.has(o.id) && (!only || only.has(o.id)))
       .map((g) => ({ g, box: union(g.strokes) })).filter(({ box }) => inBox(box, pt, 8 / view.z))
       .sort((a, b) => size(a.box) - size(b.box))[0];
     return under ? [...under.g.strokes] : null;
@@ -680,29 +719,7 @@ export const Ink = (() => {
     }
     fg.restore();
   }
-  // Insert space: the two edges of the gap, a wide arrow between them and a tint on what moves.
-  function spaceGuide(g, alpha, dark) {
-    const z = view.z, y1 = g.y + g.dy, d = Math.sign(g.dy), h = Math.abs(g.dy);
-    fg.save(); fg.globalAlpha = alpha;
-    fg.fillStyle = dark ? 'rgba(255,255,255,.13)' : 'rgba(60,40,90,.1)';
-    for (const s of g.items) {
-      const b = pad(bounds(s), 4 / z);
-      if (b.y1 < view.y || b.y0 > view.y + H / z) continue;
-      fg.beginPath(); fg.roundRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0, 4 / z); fg.fill();
-    }
-    fg.strokeStyle = dark ? 'rgba(235,235,245,.45)' : 'rgba(40,40,50,.4)'; fg.lineWidth = 1 / z;
-    for (const y of [g.y, y1]) { fg.beginPath(); fg.moveTo(view.x, y); fg.lineTo(view.x + W / z, y); fg.stroke(); }
-    if (h * z > 6) {
-      const head = Math.min(30 / z, h * 0.65), neck = y1 - d * head, a = 62 / z, w = 124 / z;
-      const ink = fg.createLinearGradient(0, g.y, 0, y1);
-      ink.addColorStop(0, dark ? 'rgba(170,170,178,.45)' : 'rgba(110,100,130,.2)');
-      ink.addColorStop(1, dark ? 'rgba(180,180,188,.8)' : 'rgba(110,100,130,.5)');
-      fg.fillStyle = ink; fg.beginPath();
-      [[-a, g.y], [a, g.y], [a, neck], [w, neck], [0, y1], [-w, neck], [-a, neck]].forEach(([x, y], i) => fg[i ? 'lineTo' : 'moveTo'](g.x + x, y));
-      fg.closePath(); fg.fill();
-    }
-    fg.restore();
-  }
+  const spaceGuide = (g, alpha, dark) => InsertSpace.guide(fg, g, { view, W, H, dark, alpha, boxes: g.items.map((s) => pad(bounds(s), 4 / view.z)) });
   // Keeps the selection menu floating just above (or below) the selection.
   function placeMenu(b) {
     const menu = document.getElementById('selTools');
@@ -915,9 +932,12 @@ export const Ink = (() => {
       edgeFrame ||= requestAnimationFrame(edgeScroll);
       invalidate(); hooks.state(); return;
     }
-    if (tool === 'space') {
+    const axis = InsertSpace.TOOLS[tool];
+    if (axis) {
       selection = []; hooks.state();
-      action.space = Object.assign(createDrag(page.items.filter((s) => s.t !== 'obj' && !off(s) && bounds(s).y0 >= pt.y), pt, shift), { x: pt.x, y: pt.y, left: pt.x });
+      const side = axis === 'y' ? 'y0' : 'x0';
+      action.space = Object.assign(createDrag(page.items.filter((s) => s.t !== 'obj' && !off(s) && bounds(s)[side] >= pt[axis]), pt, shift),
+        { axis, start: pt, line: pt[axis], at: pt[axis === 'y' ? 'x' : 'y'] });
       invalidate(); return;
     }
     if (tool === 'pan') { action.last = { x: e.clientX, y: e.clientY }; return; }
@@ -931,7 +951,6 @@ export const Ink = (() => {
     if (tool === 'shape') { action.from = pt; action.shape = settings.shape; action.stroke = { t: 'pen', sh: 1, c: settings.color, w: settings.size.pen, p: [pt.x, pt.y, 0.5] }; }
     else {
       action.stroke = { t: tool, c: settings.color, w: settings.size[tool], p: [pt.x, pt.y, pressure(e)] };
-      if (settings.ruler) { action.from = pt; action.shape = 'line'; action.stroke.sh = 1; }
     }
     clearLive(); setTransform(fg); drawStroke(fg, action.stroke);
   }
@@ -981,8 +1000,8 @@ export const Ink = (() => {
       t.last = { x: e.clientX, y: e.clientY }; invalidate(); return;
     }
     if (action.space) {
-      const g = action.space, q = world(e);
-      g.to({ x: g.left, y: q.y }); g.x = q.x; invalidate(); return;
+      const g = action.space, q = world(e), y = g.axis === 'y';
+      g.to(y ? { x: g.start.x, y: q.y } : { x: q.x, y: g.start.y }); g.at = y ? q.x : q.y; invalidate(); return;
     }
     if (action.shape) {
       let to = world(e);
@@ -1031,9 +1050,16 @@ export const Ink = (() => {
       invalidate(); return;
     }
     if (a.space) {
-      const g = a.space;
-      if (g.items.length && Math.abs(g.dy) > 2) { commit({ move: g.items, dx: 0, dy: g.dy }); animate({ space: g, ms: 550 }); }
-      else abort(a);
+      const g = a.space, dist = g.axis === 'y' ? g.dy : g.dx;
+      // Rows, columns and zones move (or stretch) with the space, though they are only seen on the Layout tab.
+      const layout = page.items.filter((s) => s.t === 'obj' || s.hb);
+      const after = InsertSpace.shift(layout, g.axis, g.line, Math.abs(dist) > 2 ? dist : 0, { span: true, start: (s) => bounds(s)[g.axis === 'y' ? 'y0' : 'x0'] });
+      const del = layout.filter((s, i) => after[i] !== s), add = after.filter((s, i) => layout[i] !== s);
+      if ((g.items.length || del.length) && Math.abs(dist) > 2) {
+        const op = { move: g.items, dx: g.dx, dy: g.dy, ...(del.length && { del, add }) };
+        if (del.length) { page.items = page.items.filter((s) => !del.includes(s)).concat(add); hid = null; }
+        commit(op); animate({ space: g, ms: 550 });
+      } else abort(a);
       rect = null; invalidate(); return;
     }
     rect = null;
@@ -1092,7 +1118,7 @@ export const Ink = (() => {
       if (far > 8) f.moved = true;
       if (gesture) gesture.far = Math.max(gesture.far, far);
     }
-    if (!two.length || action) { // a finger that draws or picks does not also scroll
+    if (!two.length || action) { // a finger that picks does not also scroll
       if (!two.length && nav?.moving && e.type === 'touchend') fling();
       nav = null; return;
     }
@@ -1137,12 +1163,12 @@ export const Ink = (() => {
     }
     if (!touches.size && !mine.size && doubleTap(e)) return;
     if (e.pointerType === 'touch') {
-      // Only drawing or picking with a finger is handled here. Scroll and zoom are handled by the touch events below.
+      // Only picking with a finger is handled here. Scroll and zoom are handled by the touch events below.
       if (action?.touch) { if (action.removed?.length) commit({ del: action.removed, add: action.added }); abort(action); action = null; touches.clear(); clearLive(); invalidate(); queueMicrotask(() => Bus.emit('idle')); return; }
       if (action || mine.size) return;
       const at = () => { rect = null; return world(e); };
       const picks = settings.tool === 'text' || (settings.tool === 'select' && (() => { const pt = at(); return selectedAt(pt) || !!partAt(pt); })());
-      if (!readOnly && (settings.finger || picks)) { touches.set(e.pointerId, true); capture(e.pointerId); start(e); if (action) action.touch = true; }
+      if (!readOnly && picks) { touches.set(e.pointerId, true); capture(e.pointerId); start(e); if (action) action.touch = true; }
       return;
     }
     if (action) return;
@@ -1205,7 +1231,7 @@ export const Ink = (() => {
     if (action?.xf) return resizeCursor(action.xf.h);
     if (action?.move) return 'move';
     if (tool === 'text') return 'text';
-    if (tool === 'space') return 'ns-resize';
+    if (InsertSpace.TOOLS[tool]) return InsertSpace.TOOLS[tool] === 'y' ? 'ns-resize' : 'ew-resize';
     if (tool !== 'select' && tool !== 'lasso') return '';
     const idle = tool === 'select' ? 'default' : 'crosshair';
     if (action || !hover || !page) return idle;
@@ -1283,10 +1309,14 @@ export const Ink = (() => {
     render();
   }).observe(stage);
 
-  return {
+  // Everything that changes the page. A read-only page (readonly.js) refuses all of it here, whoever asks.
+  const EDITS = ['copyObjects', 'putObjects', 'makeObjects', 'moveStrokes', 'addToObject', 'regroup', 'makeObject', 'slice', 'addItems', 'replaceItems', 'putObject',
+    'dropObject', 'dropObjects', 'deleteObjects', 'stamp', 'swap', 'glide', 'undo', 'redo', 'paste', 'textAt', 'deleteSelection', 'duplicateSelection', 'recolorSelection'];
+  const api = {
     settings, hooks, curve,
     set readOnly(on) { readOnly = on; cursor(); },
-    get page() { return page; },
+    get page() { return readOnly ? null : page; }, // editing tools find no page to work on
+    get hasPage() { return !!page; },
     get zoom() { return view.z; },
     get canUndo() { return undo.length > 0; },
     get canRedo() { return redo.length > 0; },
@@ -1309,7 +1339,9 @@ export const Ink = (() => {
     get selectedObjects() { return page && selection.length ? wholeObjects(selection).map((o) => o.id) : []; },
     // True while writing, including the short gaps between letters and words.
     get writing() { return !!action || Date.now() - lastInk < 3000; },
+    veil(ids) { veil = new Set(ids); selection = selection.filter((s) => !veil.has(s.o)); sharpView = null; invalidate(); hooks.state(); },
     load(data, info) {
+      veil = new Set();
       stopMotion();
       finishText(); action = null; fx = null; page = data; header = info || {}; undo = []; redo = []; selection = [];
       view = { x: 0, y: 0, z: W && W < 600 ? 0.6 : 1 }; // top of the page at 100%, as iPad opens it (smaller only on phones)
@@ -1361,7 +1393,7 @@ export const Ink = (() => {
       const made = mid.map((_, i) => Model.create({ id: uid(), name: `${kind} ${i + 1}`, cat: kind, created: Date.now() + i }));
       const set = [], used = new Set();
       for (const s of page.items) {
-        if (s.t === 'obj' || s.o) continue;
+        if (s.t === 'obj' || s.o || s.tp) continue;
         const [a, b] = span(s), c = (a + b) / 2, i = made.findIndex((_, k) => c >= edges[k] && c < edges[k + 1]);
         if (i > -1) { set.push([s, undefined, made[i].id]); used.add(made[i]); }
       }
@@ -1373,7 +1405,7 @@ export const Ink = (() => {
     // Copies with new ids that keep their objects and links together.
     remap(items, uid) {
       const ids = new Map(items.filter((s) => s.id).map((s) => [s.id, uid()]));
-      return items.map((s) => ({ ...s, id: ids.get(s.id) || uid(), ...(s.o && { o: ids.get(s.o) }), ...(s.links && { links: s.links.map((l) => ids.get(l)).filter(Boolean) }) }));
+      return items.map((s) => ({ ...s, id: ids.get(s.id) || uid(), ...(s.o && { o: ids.get(s.o) }), ...(s.atRow && { atRow: ids.get(s.atRow) || '' }), ...(s.atCol && { atCol: ids.get(s.atCol) || '' }), ...(s.links && { links: s.links.map((l) => ids.get(l)).filter(Boolean) }) }));
     },
     addItems(records) {
       const ids = new Map(records.map((r) => [r.id, r]));
@@ -1415,14 +1447,53 @@ export const Ink = (() => {
     header(info) { header = info; invalidate(); },
     filter(ids) { only = ids; invalidate(); },
     get tagMode() { return tagMode; },
+    markTemplate(on) { if (on !== markTemplate) { markTemplate = on; invalidate(); } },
     quietTags(on) { quiet = on; invalidate(); },
     setTagMode(mode) { tagMode = mode; try { localStorage.setItem('inknotes.objectTags', mode); } catch { /* private mode */ } invalidate(); },
+    get lastOp() { return undo[undo.length - 1]; },
+    showLayout(on) { if (on !== layoutOn) { layoutOn = on; invalidate(); } },
     finishText, invalidate, replay, paint, bounds, cursor: () => cursor(),
     // Adds copies of a template's ink and text to the page (undoable).
     stamp(items) {
       if (!page || !items.length) return;
       const add = this.remap(JSON.parse(JSON.stringify(items)), Model.uid);
       page.items.push(...add); commit({ add }); invalidate();
+    },
+    // Several records out and in, as one undo step. A changed record keeps its id.
+    swap(del, add) {
+      if (!page || (!del.length && !add.length)) return;
+      const gone = new Set(del);
+      page.items = page.items.filter((s) => !gone.has(s)).concat(add); selection = []; hid = null;
+      commit({ add, del, laid: true }); invalidate(); // laid: already placed, nothing to refit
+    },
+    // Ids of the whole objects being dragged right now.
+    get draggedObjects() { return action?.move && selection.length ? wholeObjects(selection).map((o) => o.id) : []; },
+    // swap(), with ink that changes place gliding from where it was.
+    glide(del, add, ms = 320) {
+      const pose = (s) => (s.p ? s.p.slice() : { x: s.x, y: s.y, size: s.size });
+      const was = new Map(del.filter((s) => s.p || s.t === 'text').map((s) => [s.id, pose(s)]));
+      this.swap(del, add);
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
+      const runs = add.filter((s) => was.has(s.id)).map((s) => ({ s, a: was.get(s.id), b: pose(s) }));
+      const set = (k) => {
+        const mix = (a, b) => a + (b - a) * k;
+        for (const { s, a, b } of runs) {
+          if (s.p) s.p = b.map((v, i) => (k === 1 ? v : mix(a[i], v)));
+          else Object.assign(s, { x: mix(a.x, b.x), y: mix(a.y, b.y), size: mix(a.size, b.size) });
+          s.box = null;
+        }
+        invalidate();
+      };
+      set(0);
+      return new Promise((done) => {
+        const t0 = performance.now(), tick = (now) => {
+          const t = Math.max(0, Math.min(1, (now - t0) / ms));
+          set(t === 1 ? 1 : 1 - (1 - t) ** 3);
+          if (t < 1) return requestAnimationFrame(tick);
+          hooks.change(); done();
+        };
+        requestAnimationFrame(tick);
+      });
     },
     // Changes from another device: [[itemId or 'template', value or null]].
     merge(changes) {
@@ -1487,4 +1558,10 @@ export const Ink = (() => {
       return new Promise((ok) => c.toBlob(ok, 'image/png'));
     }
   };
+  const refused = { slice: () => 0, recolorSelection: () => false, glide: () => Promise.resolve() };
+  for (const name of EDITS) {
+    const edit = api[name];
+    api[name] = (...args) => (readOnly ? refused[name]?.() : edit.apply(api, args));
+  }
+  return api;
 })();

@@ -55,6 +55,7 @@ export function createBoxes(currentTool) {
         : k > 1 ? `${k} picked. Merge (M), Split (S), Ungroup (U), Delete (Del), or drag to move.`
         : k ? '1 picked. Drag to move it, or press Split (S).'
         : `${list.length} object${list.length === 1 ? '' : 's'}. Click to pick, Ctrl or Shift adds more, drag to move. Lasso (L) merges and splits.`;
+      if (page.items.some((s) => s.tp)) hint.textContent += ' Faded grey ink is from the template and is never detected.';
       return nodes;
     }
     const layer = createLayer({

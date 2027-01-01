@@ -2,6 +2,8 @@
 import { Ink } from './ink.js';
 import { Meta } from './meta.js';
 import { RowKit } from './rowkit.js';
+import { Slots } from './slot-model.js';
+import { Icons } from './icons.js';
 
 export const COLOURS = { Red: '#e5675f', Orange: '#e8711a', Yellow: '#d9b21f', Green: '#3fb37f', Blue: '#4f8cff', Purple: '#a071e8' };
 export const valuesOf = (o) => ({ category: o.cat ? [o.cat] : [], label: Meta.split(o.tags), colour: o.label ? [o.label] : [] });
@@ -42,6 +44,19 @@ export function createRows({ host, change, show, rename, duplicate, refresh, mov
     thumbs.set(id, { key, canvas });
     return canvas;
   }
+  // Which row and column an object is attached to, on pages that have any.
+  function where(obj) {
+    const items = Ink.page?.items || [];
+    if (!items.some((s) => s.band && !s.gone)) return null;
+    const { row, col } = Slots.attached(items, obj);
+    const tag = (icon, kind, band) => {
+      const node = el('span', { className: 'obj-at', title: `${kind}: ${band.name}`, innerHTML: Icons.svg(icon) }, el('b', { textContent: band.name, dir: 'auto' }));
+      if (band.tint) node.style.setProperty('--at', band.tint);
+      return node;
+    };
+    return el('div', { className: 'obj-where' }, row && tag('rowBand', 'Row', row), col && tag('colBand', 'Column', col),
+      !row && !col && el('span', { className: 'obj-at none', textContent: 'Not attached' }));
+  }
   function row({ obj, strokes }, selected, chosen) {
     const marks = Meta.marks(obj.cat, Meta.split(obj.tags));
     const tray = RowKit.tray({
@@ -54,7 +69,7 @@ export function createRows({ host, change, show, rename, duplicate, refresh, mov
     });
     const node = el('div', { className: 'obj' + (selected.has(obj.id) || (obj.hide && obj.id === activeId()) ? ' sel' : '') + (chosen.has(obj.id) ? ' picked' : ''), tabIndex: 0 },
       cached(obj.id, strokes),
-      el('div', { className: 'obj-text' }, el('span', { textContent: obj.name || 'Unnamed object' }), marks),
+      el('div', { className: 'obj-text' }, el('span', { textContent: obj.name || 'Unnamed object' }), where(obj), marks),
       el('input', { type: 'checkbox', checked: !obj.hide, title: obj.hide ? 'Show on the page' : 'Hide from the page', ariaLabel: 'Visible on the page', onclick: (e) => e.stopPropagation(), onchange: (e) => change(obj, { hide: e.target.checked ? 0 : 1 }) }),
       tray);
     node.dataset.id = obj.id; node.dataset.kind = 'object';

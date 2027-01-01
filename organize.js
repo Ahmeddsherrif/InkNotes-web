@@ -2,7 +2,7 @@ import { Meta } from './meta.js';
 import { Inbox } from './inbox.js';
 import { Log } from './log.js';
 import { Model } from './model.js';
-// Reorganise everything through an Excel workbook: names, order, grouping, labels, objects and template categories.
+// Reorganise everything through an Excel workbook: names, order, grouping, labels, objects.
 // Rows are matched by ID. Nothing is ever deleted by an import, and a workbook with any problem changes nothing.
 export const Organize = (() => {
   let host = null;
@@ -12,7 +12,6 @@ export const Organize = (() => {
     Sections: [['ID', 20], ['Name', 34, 1], ['Notebook ID', 20, 1], ['Group ID', 20, 1], ['Order', 8, 1], ['Colour', 11, 1], ['Path (info)', 50], ['Pages (info)', 13], ['Labels', 28, 1], ['Category', 22, 1]],
     Pages: [['ID', 20], ['Title', 40, 1], ['Section ID', 20, 1], ['Order', 8, 1], ['Labels', 28, 1], ['Pinned', 9, 1], ['Path (info)', 50], ['Created (info)', 18], ['Typed text (info)', 60], ['Objects (info)', 30], ['Handwritten strokes (info)', 27], ['Category', 22, 1]],
     Objects: [['ID', 20], ['Name', 34, 1], ['Category', 22, 1], ['Labels', 30, 1], ['Colour', 14, 1], ['Page ID (info)', 20], ['Page path (info)', 50]],
-    Templates: [['ID', 20], ['Name', 34, 1], ['Category', 24, 1], ['Favourite', 11, 1], ['Paper (info)', 22], ['Typed text (info)', 50], ['Handwritten strokes (info)', 27]]
   };
   const GUIDE = [
     ['How to reorganise these notes'],
@@ -24,7 +23,6 @@ export const Organize = (() => {
     ['Order: a number. Lower comes first inside the same parent.'],
     ['Category: one per row. Labels (notebooks, groups, sections, pages and objects): separate with a semicolon, for example Urgent; Work. Pinned and Favourite: yes or no.'],
     ['Object colour: blank, Red, Orange, Yellow, Green, Blue or Purple.'],
-    ['Templates: rename, or type any category name (a new one is created). Blank means uncategorised.'],
     ['A removed row leaves that item as it is. Nothing is deleted by importing.'],
     ['Handwriting is not converted to text, so judge handwritten pages by title, labels, objects and typed text.'],
     ['Return the whole workbook as .xlsx with the same sheet names and headers.']
@@ -136,11 +134,6 @@ export const Organize = (() => {
         }
       }
     }
-    const cats = tree.tcats || [];
-    for (const t of tree.templates || []) {
-      const d = (await host.read(t.id)) || { template: 'blank', items: [] };
-      data.Templates.push([t.id, t.name, cats.find((c) => c.id === t.cat)?.name || '', t.fav ? 'yes' : 'no', d.template, typed(d.items), strokes(d.items)]);
-    }
     return data;
   }
 
@@ -154,7 +147,7 @@ export const Organize = (() => {
     }
     for (const [name, cols] of Object.entries(SHEETS)) {
       if (!book[name]) errors.push(`The sheet “${name}” is missing.`);
-      else for (const [h] of cols) if (!h.endsWith('(info)') && !(h === 'Labels' && !['Pages', 'Objects'].includes(name)) && !(h === 'Category' && !['Objects', 'Templates'].includes(name)) && !book[name].head.includes(h)) errors.push(`${name}: the column “${h}” is missing.`);
+      else for (const [h] of cols) if (!h.endsWith('(info)') && !(h === 'Labels' && !['Pages', 'Objects'].includes(name)) && !(h === 'Category' && !['Objects'].includes(name)) && !book[name].head.includes(h)) errors.push(`${name}: the column “${h}” is missing.`);
     }
     if (errors.length) return { errors };
     const have = { Notebooks: new Map(), Groups: new Map(), Sections: new Map(), Pages: new Map() };
@@ -196,11 +189,11 @@ export const Organize = (() => {
         if (reordered && !e.isNew && order !== e.order) changes.moved++;
         if (reordered) e.order = order;
         if (kind !== 'Pages' && r.Labels !== undefined) {
-          const labels = Meta.split(r.Labels);
+          const labels = Meta.known('label', Meta.split(r.Labels));
           if (labels.join(';') !== (e.obj.labels || []).join(';')) { changes.edited++; e.set.labels = labels; }
         }
         if (r.Category !== undefined) {
-          const cat = r.Category.trim();
+          const typed = r.Category.trim(), cat = typed ? Meta.known('category', [typed])[0] || e.obj.cat || '' : '';
           if (cat !== (e.obj.cat || '')) { changes.edited++; e.set.cat = cat; }
         }
         const before = `${e.book || ''}|${e.parent}`;
@@ -208,7 +201,7 @@ export const Organize = (() => {
         if (kind === 'Sections') { e.book = real(r['Notebook ID']); e.parent = real(r['Group ID']); if (/^#[0-9a-f]{6}$/i.test(r.Colour)) { if (!e.isNew && r.Colour !== e.obj.color) changes.edited++; e.set.color = r.Colour; } }
         if (kind === 'Pages') {
           e.parent = real(r['Section ID']);
-          const labels = [...new Set(r.Labels.split(/[;\n]/).map((l) => l.trim()).filter(Boolean))], pin = /^(yes|true|1)$/i.test(r.Pinned) ? 1 : 0;
+          const labels = Meta.known('label', r.Labels.split(/[;\n]/)), pin = /^(yes|true|1)$/i.test(r.Pinned) ? 1 : 0;
           if (labels.join(';') !== (e.obj.labels || []).join(';') || pin !== (e.obj.pin ? 1 : 0)) { changes.edited++; Object.assign(e.set, { labels, pin }); }
         }
         if (!e.isNew && before !== `${e.book || ''}|${e.parent}`) changes.moved++;
@@ -249,19 +242,9 @@ export const Organize = (() => {
     }
     for (const id of rows.keys()) errors.push(`Objects: unknown ID ${id}.`);
 
-    const templates = [];
-    for (const r of book.Templates.rows) {
-      const t = (tree.templates || []).find((x) => x.id === r.ID);
-      if (!t) { errors.push(`Templates: unknown ID ${r.ID}. New templates come in through Import templates.`); continue; }
-      if (!r.Name) errors.push(`Templates: ${r.ID} has an empty name.`);
-      const cat = (tree.tcats || []).find((c) => c.id === t.cat)?.name || '', fav = /^(yes|true|1)$/i.test(r.Favourite) ? 1 : 0;
-      if (r.Name === t.name && r.Category === cat && fav === (t.fav ? 1 : 0)) continue;
-      templates.push({ t, name: r.Name, category: r.Category, fav });
-      changes.edited++;
-    }
-    return { errors, changes, next, objects, templates };
+    return { errors, changes, next, objects };
   }
-  async function apply({ next, objects, templates }) {
+  async function apply({ next, objects }) {
     const tree = host.tree();
     for (const map of Object.values(next)) for (const e of map.values()) Object.assign(e.obj, e.set);
     const kids = (map, test) => [...map.values()].filter(test).sort((a, b) => a.order - b.order);
@@ -277,11 +260,6 @@ export const Organize = (() => {
       groups: kids(next.Groups, (g) => g.book === obj.id).map((g) => g.obj),
       sections: kids(next.Sections, (x) => x.book === obj.id).map((x) => x.obj)
     }));
-    for (const { t, name, category, fav } of templates) {
-      let c = category && (tree.tcats ||= []).find((x) => x.name === category);
-      if (category && !c) tree.tcats.push(c = { id: host.uid(), name: category });
-      Object.assign(t, { name, cat: c ? c.id : '', fav, edited: Date.now() });
-    }
     for (const [id, data] of objects) await host.write(id, data);
   }
 

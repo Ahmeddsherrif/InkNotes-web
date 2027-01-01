@@ -55,7 +55,7 @@ export const GTD = (() => {
     const waiting = [], loose = [];
     for (const page of sectionOf(Inbox.SECTION)?.pages || []) {
       const items = (await host.read(page.id))?.items || [], ids = new Set(items.filter((s) => s.t === 'obj').map((s) => s.id));
-      if (items.some((s) => s.t !== 'obj' && !ids.has(s.o))) loose.push(page);
+      if (items.some((s) => s.t !== 'obj' && !s.tp && !ids.has(s.o))) loose.push(page);
       waiting.push(...(await recordsOn(page)).filter((r) => !r.g.b));
     }
     return { waiting, loose };

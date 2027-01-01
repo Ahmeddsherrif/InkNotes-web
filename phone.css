@@ -82,7 +82,6 @@ body.ph #titlebar .bar1 { display: none; }
 body.ph[data-mode] #titlebar .bar2 { position: fixed; z-index: 28; top: calc(var(--top) + 60px); bottom: auto; left: 0; right: 0; height: 58px; display: flex; padding: 0 6px; background: var(--paper); border: 0; border-bottom: 2px solid var(--bg); }
 body.ph #titlebar #dock { flex: 1; min-width: 0; order: 0; }
 body.ph #titlebar #history { position: static; order: 1; flex: none; }
-body.ph #finger { display: none; }
 
 /* Search: only the field, at the top, with its results under it. */
 body.ph[data-search] #titlebar { display: block; position: static; height: 0; padding: 0; border: 0; overflow: visible; }

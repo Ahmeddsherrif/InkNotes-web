@@ -1,5 +1,7 @@
 import { Icons } from './icons.js';
-import { checklist, item, popover, shut as shutMenu, isOpen, glyph } from './excel-menu.js';
+import { Meta } from './meta.js';
+import { item, shut as shutMenu, isOpen } from './excel-menu.js';
+import { passes, openMenu, fillMenu, menuChip as chip, menuSection } from './list-menu.js';
 // The one search + filter / sort / group bar, shared by notebooks, sections, pages and objects.
 // Sorting, grouping, filtering and hiding only change the view: the stored order is never touched.
 // The menu is the same for every list; what a list can do to its rows is passed in as `commands`.
@@ -20,7 +22,9 @@ export const ListBar = (() => {
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* private mode */ }
     const view = { sort: saved.sort || 'manual', desc: !!saved.desc, group: saved.group || '' };
-    const all = [{ key: 'labels', title: 'Labels', values: labels, every: true }, ...facets];
+    const category = { key: 'category', title: 'Categories', values: (i) => (get(i).cat ? [get(i).cat] : []) };
+    const all = [{ key: 'labels', title: 'Labels', values: labels, every: true }, ...(facets.some((f) => f.key === 'category') ? [] : [category]), ...facets];
+    const KIND = { labels: 'label', category: 'category' };
     const unticked = Object.fromEntries(all.map((f) => [f.key, new Set()]));
     let query = '', items = [], visible = [], fixedList = false, tab = 'items', pop = null;
     const search = {}; // what is typed in the menu's search box, per tab
@@ -57,8 +61,6 @@ export const ListBar = (() => {
     function reset() { collapse(); query = input.value = ''; Object.values(unticked).forEach((s) => s.clear()); mark(); }
     input.oninput = () => { query = input.value.trim().toLowerCase(); mark(); onChange(); };
 
-    const chip = (label, on, run) => Object.assign(el('button', { type: 'button', textContent: label, className: `lb-chip${on ? ' on' : ''}`, onclick: run }), { ariaPressed: String(on) });
-    const head = (text) => el('h4', { textContent: text });
     const sortItems = () => [['name', false, 'A to Z', 'asc'], ['name', true, 'Z to A', 'desc'], ['date', false, 'Newest first', 'desc'], ['date', true, 'Oldest first', 'asc'], ['labels', false, 'By label', 'tag'], ['manual', false, 'Manual order', 'manual']]
       .map(([sort, desc, text, icon]) => item(text, () => { Object.assign(view, { sort, desc }); changed(); }, { icon, on: view.sort === sort && (sort === 'manual' || view.desc === desc) }));
 
@@ -77,7 +79,7 @@ export const ListBar = (() => {
       for (const x of unticked[tab]) if (!tally.has(x)) tally.set(x, 0);
       return {
         total: items.length,
-        entries: () => [...tally.keys()].sort(compare).map((v) => ({ key: v, text: v || '(Empty)', count: tally.get(v), checked: !unticked[facet.key].has(v) })),
+        entries: () => [...tally.keys()].sort(compare).map((v) => ({ key: v, text: v || '(Empty)', count: tally.get(v), checked: !unticked[facet.key].has(v), mark: v && KIND[facet.key] ? Meta.dot(KIND[facet.key], v) : null })),
         set: (keys, on) => { for (const v of keys) if (on) unticked[facet.key].delete(v); else unticked[facet.key].add(v); changed(); }
       };
     }
@@ -85,42 +87,45 @@ export const ListBar = (() => {
     function bulk() {
       const ids = () => visible.filter(can).map(idOf), n = visible.filter(can).length, gone = items.filter((i) => hidden.has(i)).length;
       const run = (job) => () => { job(); changed(); };
-      return el('div', { className: 'lb-grid' },
-        commands.select && item('Select all', () => { const list = ids(); shutMenu(); commands.select(list); }, { icon: 'select', off: !n }),
-        commands.unselect && item('Unselect all', run(() => commands.unselect()), { icon: 'unselect' }),
-        item('Hide all', run(() => hidden.set(visible.filter(can), true)), { icon: 'hide', off: !visible.some((i) => can(i) && !hidden.has(i)) }),
-        item(gone ? `Show all (${gone} hidden)` : 'Show all', run(() => hidden.set(items, false)), { icon: 'show', off: !gone }),
-        commands.unlink && item(`Ungroup all (${n}), keep ink`, () => { const list = ids(); shutMenu(); commands.unlink(list); }, { icon: 'ungroup', off: !n }),
-        commands.remove && item(`Delete all (${n})…`, () => { const list = ids(); shutMenu(); commands.remove(list); }, { icon: 'trash', danger: true, off: !n }));
+      const group = (title, ...kids) => menuSection(title, 'lb-column', ...kids);
+      return [
+        group('Assign to all shown',
+          commands.category && item(`Category… (${n})`, () => { const list = ids(); shutMenu(); commands.category(list); }, { icon: 'tag', off: !n }),
+          commands.labels && item(`Labels… (${n})`, () => { const list = ids(); shutMenu(); commands.labels(list); }, { icon: 'tag', off: !n })),
+        group('Selection',
+          commands.select && item(`Select all (${n})`, () => { const list = ids(); shutMenu(); commands.select(list); }, { icon: 'select', off: !n }),
+          commands.unselect && item('Unselect all', run(() => commands.unselect()), { icon: 'unselect' })),
+        group('Visibility',
+          item('Hide all', run(() => hidden.set(visible.filter(can), true)), { icon: 'hide', off: !visible.some((i) => can(i) && !hidden.has(i)) }),
+          item(gone ? `Show all (${gone} hidden)` : 'Show all', run(() => hidden.set(items, false)), { icon: 'show', off: !gone })),
+        group('Manage',
+          ...actions.map(([text, go]) => item(text, () => { shutMenu(); go(); }, { icon: 'tag' })),
+          commands.unlink && item(`Ungroup all (${n}), keep ink`, () => { const list = ids(); shutMenu(); commands.unlink(list); }, { icon: 'unselect', off: !n }),
+          commands.remove && item(`Delete all (${n})…`, () => { const list = ids(); shutMenu(); commands.remove(list); }, { icon: 'trash', danger: true, off: !n }))
+      ].filter(Boolean);
     }
     function draw() {
       if (!pop) return;
       const tabs = [{ key: 'items', title }, ...(fixedList ? [] : all)];
       if (!tabs.some((x) => x.key === tab)) tab = 'items';
       const marked = (key) => (key === 'items' ? items.some((i) => hidden.has(i)) : unticked[key].size);
-      const list = checklist({ ...ticks(), query: search[tab], typed: (v) => { search[tab] = v; } });
-      const close = item('', shutMenu, { icon: 'close' }); close.ariaLabel = close.title = 'Close';
-      const top = pop.scrollTop;
-      pop.replaceChildren(...[
-        el('header', {}, el('strong', { textContent: title }), el('small', { textContent: `${visible.length} of ${items.length}` }), close),
-        fixedList ? null : el('section', {}, head('Sort'), el('div', { className: 'lb-grid' }, ...sortItems())),
-        fixedList ? null : el('section', {}, head('Group by'), el('div', { className: 'lb-chips' }, ...[['', 'None'], ['date', 'Date'], ...all.map((f) => [f.key, f.title])].map(([k, text]) => chip(text, view.group === k, () => { view.group = k; changed(); })))),
-        el('section', {}, head('Filter'), el('nav', { className: 'lb-tabs' }, ...tabs.map((x) => { const b = chip(x.title, tab === x.key, () => { tab = x.key; draw(); }); if (marked(x.key)) b.append(glyph('funnel')); return b; })), ...list.nodes),
-        el('section', {}, head(`All ${noun} in this list`), bulk()),
-        el('footer', {},
-          el('button', { type: 'button', className: 'xl-clear', textContent: 'Reset', onclick: () => { reset(); hidden.set(items, false); Object.assign(view, { sort: 'manual', desc: false, group: '' }); changed(); } }),
-          ...actions.map(([text, run]) => el('button', { type: 'button', className: 'xl-clear', textContent: text, onclick: () => { shutMenu(); run(); } })),
-          el('button', { type: 'button', className: 'xl-done', textContent: 'Done', onclick: shutMenu }))
-      ].filter(Boolean));
-      pop.scrollTop = top;
+      fillMenu(pop, {
+        title, count: `${visible.length} of ${items.length}`,
+        top: fixedList ? [] : [
+          menuSection('Sort', 'lb-grid', ...sortItems()),
+          menuSection('Group by', 'lb-chips', ...[['', 'None'], ['date', 'Date'], ...all.map((f) => [f.key, f.title])].map(([k, text]) => chip(text, view.group === k, () => { view.group = k; changed(); })))
+        ],
+        tabs: tabs.map((x) => ({ ...x, marked: marked(x.key) })), tab, pick: (key) => { tab = key; draw(); },
+        list: { ...ticks(), query: search[tab], typed: (v) => { search[tab] = v; } },
+        bottom: bulk(),
+        reset: () => { reset(); hidden.set(items, false); Object.assign(view, { sort: 'manual', desc: false, group: '' }); changed(); }
+      });
     }
-    function open() {
-      shutMenu();
-      pop = popover(button, KEY, [], 'lb-menu'); draw();
-      // placed again now that it has its height
-      pop.style.top = `${Math.max(8, Math.min(button.getBoundingClientRect().bottom + 4, innerHeight - pop.offsetHeight - 8))}px`;
-    }
-    button.onclick = () => (isOpen(KEY) ? shutMenu() : open());
+    // A renamed or deleted name stays ticked or unticked under its new name.
+    Meta.onReplace((kind, from, to) => {
+      for (const f of all) if (KIND[f.key] === kind) for (const v of [...unticked[f.key]]) if (v.toLowerCase() === from) { unticked[f.key].delete(v); if (to) unticked[f.key].add(Meta.known(kind, [to])[0] || to); }
+    });
+    button.onclick = () => (isOpen(KEY) ? shutMenu() : openMenu(button, KEY, (node) => { pop = node; draw(); }));
 
     // Returns the matching items as [heading, items] groups; pinned records stay on top.
     // "fixed" lists keep their order: search still works, nothing else does.
@@ -136,8 +141,7 @@ export const ListBar = (() => {
       }
       const found = kept.filter((i) => {
         const words = [name(get(i)), ...labels(i), text?.(i)].join(' ').toLowerCase();
-        // as in Excel: a row stays while any of its values is still ticked
-        return words.includes(query) && all.every((f) => { const out = unticked[f.key], has = f.values(i); return !out.size || (has.length ? has : ['']).some((v) => !out.has(v)); });
+        return words.includes(query) && all.every((f) => passes(unticked[f.key], f.values(i)));
       });
       total(found);
       const by = { name: (a, b) => compare(name(get(a)), name(get(b))), date: (a, b) => dateOf(get(b)) - dateOf(get(a)),

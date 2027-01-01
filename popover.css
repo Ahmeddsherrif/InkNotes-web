@@ -1,0 +1,37 @@
+/* The shared pop-up card (popover.js) */
+.pop { position: fixed; z-index: 40; box-sizing: border-box; width: 300px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 24px 60px #0008, 0 2px 8px #0004; font-size: 13px; animation: pop-in .18s cubic-bezier(.22,1.2,.36,1); }
+.pop[hidden], body.locked .pop { display: none; }
+.pop > * { flex: none; }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+.pop-ico { display: inline-flex; width: 16px; height: 16px; }
+.pop-ico svg { width: 100%; height: 100%; }
+.pop-head { display: flex; align-items: center; gap: 10px; padding: 2px 2px 2px 6px; }
+.pop-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pop-titles b { font-size: 15px; }
+.pop-titles small { padding-inline-start: 7px; color: var(--dim); font-size: 11.5px; }
+.pop-titles b + small { padding: 0; }
+.pop .pop-titles input { width: 100%; box-sizing: border-box; padding: 2px 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: inherit; font: 600 15px/1.4 inherit; }
+.pop .pop-titles input:hover { border-color: var(--line); }
+.pop .pop-titles input:focus { outline: 0; border-color: var(--accent); background: var(--bg); }
+.pop-x { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; color: var(--dim); }
+.pop-x:hover { background: var(--hover); color: var(--text); }
+.pop-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--text) 4%, transparent); }
+.pop-card h5 { margin: 0; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--dim); }
+.pop-bar { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.pop-action { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; padding: 9px 2px 7px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--text) 5%, transparent); color: inherit; font-size: 11.5px; transition: background .15s, transform .1s; }
+.pop-action:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.pop-action:active:not(:disabled) { transform: scale(.95); }
+.pop-action.danger { color: #ff7b72; }
+.pop-action.danger:hover { background: color-mix(in srgb, #ff7b72 20%, transparent); }
+.pop-swatches { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; justify-items: center; }
+.pop .pop-swatches button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--c, transparent); transition: transform .15s, box-shadow .15s; }
+.pop .pop-swatches button.none { box-shadow: inset 0 0 0 1.5px var(--dim); background: linear-gradient(135deg, transparent 46%, var(--dim) 47% 53%, transparent 54%); }
+.pop .pop-swatches button:hover { transform: scale(1.15); }
+.pop .pop-swatches button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
+.pop-step { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pop-step > div { display: flex; align-items: center; padding: 2px; border: 1px solid var(--line); border-radius: 99px; background: var(--bg); }
+.pop .pop-step button { width: 28px; height: 28px; padding: 0; border-radius: 50%; font-size: 16px; }
+.pop .pop-step button:hover { background: var(--hover); }
+.pop .pop-step input { width: 58px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: center; appearance: textfield; -moz-appearance: textfield; }
+.pop .pop-step input::-webkit-inner-spin-button { -webkit-appearance: none; }
+@media (prefers-reduced-motion: reduce) { .pop { animation: none; } }

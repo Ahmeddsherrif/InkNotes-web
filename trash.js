@@ -1,19 +1,17 @@
 import { Icons } from './icons.js';
-import { Store } from './store.js';
-import { Ink } from './ink.js';
 import { pickable, tick } from './places.js';
 import { elements, grouped } from './tree.js';
 import { createTrashModel } from './trash-model.js';
 import { SideMode } from './sidemode.js';
-import { Model } from './model.js';
-import { Meta } from './meta.js';
+import { createReader } from './reader.js';
 
 // The trash is a mode of the main window (sidemode.js): the sidebar's columns list what was deleted and the
 // page canvas shows it, read-only. What it holds is worked out in trash-model.js.
 // The data stays in tree.bin; host.lift() turns something held inside a trashed item into its own entry.
 export const Trash = (() => {
-  let host = null, model, sel = {}, shown = null, drawn = 0, held = [], picked = '';
+  let host = null, model, sel = {};
   const $ = (id) => document.getElementById(id);
+  const reader = createReader({ text: { choose: 'Choose a deleted page to see its objects.', noObjects: 'No objects on this page.', blank: 'Choose a deleted page to read it.' } });
   // one formatter each for every row: making one per row is slow on iPad
   const DAY = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }), OLD = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   const day = (at) => {
@@ -99,35 +97,15 @@ export const Trash = (() => {
     const ticked = model.targets(), none = !model.entries().length;
     parts.restore.disabled = parts.purge.disabled = !parts.targets().length;
     parts.all.checked = !none && model.allChecked(); parts.all.disabled = parts.empty.disabled = none;
-    show(page, none);
+    reader.show(page ? { id: page.id, title: page.obj.title, date: host.date(page.obj.created) } : null, none ? 'The trash is empty.' : undefined);
     return {
       title: book?.name || 'Trash',
       books: { rows: elements(grouped(roots, (n) => n.obj, 'notebooks'), (n) => row(n)), empty: '' },
       sections: { rows: book ? walk(book.kids).map(([n, depth]) => row(n, depth)) : [], empty: '' },
       pages: { rows: pages.map((n) => row(n)), empty: '' },
-      objects: objects(),
+      objects: reader.objects(),
       banner: { ...parts.banner, sub: ticked.length ? `${model.count(ticked)} selected` : none ? 'The trash is empty' : 'Deleted pages are read-only' }
     };
-  }
-
-  // The Objects column lists what is on the page being read.
-  const objects = () => ({ empty: sel.page ? 'No objects on this page.' : 'Choose a deleted page to see its objects.', items: held.map(({ obj, strokes }) => ({
-    strokes, name: obj.name || 'Unnamed object', extra: [Meta.marksOf(obj)], selected: picked === obj.id,
-    open: () => { picked = obj.id; Ink.focusObject(obj.id, true); SideMode.objects(objects()); }
-  })) });
-
-  // The page canvas, read-only. It is only reloaded when another page is chosen.
-  async function show(n, none) {
-    const key = n ? n.id : none ? 'empty' : 'none';
-    if (key === shown) return;
-    shown = key; held = []; picked = ''; SideMode.objects(objects());
-    const turn = ++drawn, data = n ? await Store.get('page:' + n.id) : null;
-    if (turn !== drawn || !host) return;
-    Ink.load(data ? { ...data, items: data.items || [] } : null, n ? { title: n.obj.title, date: host.date(n.obj.created), editable: false } : {});
-    held = Model.withInk(data?.items || [], () => true).filter((r) => !r.obj.row && !r.obj.sheet && r.strokes.length);
-    SideMode.objects(objects());
-    $('empty').hidden = !!data;
-    $('empty').textContent = n ? 'This page has no content stored on this device.' : none ? 'The trash is empty.' : 'Choose a deleted page to read it.';
   }
 
   function enter(h) {
@@ -135,16 +113,14 @@ export const Trash = (() => {
     SideMode.leave();
     host = h;
     model = createTrashModel(h);
-    model.clear(); sel = { shut: new Set() }; shown = null; held = []; picked = '';
+    model.clear(); sel = { shut: new Set() }; reader.reset();
     if (!parts.banner) buildBar();
-    Ink.readOnly = true;
     // Esc clears the ticks first
-    SideMode.enter({ name: 'trash', view, exit: closed, escape: () => { if (!model.targets().length) return false; model.clear(); render(); return true; } });
+    SideMode.enter({ name: 'trash', reader: 'In Trash · Read only', view, exit: closed, escape: () => { if (!model.targets().length) return false; model.clear(); render(); return true; } });
   }
   function closed() {
     const { exit } = host;
-    host = null; drawn++;
-    Ink.readOnly = false;
+    host = null; reader.reset();
     exit();
   }
   const leave = () => { if (host) SideMode.leave(); };

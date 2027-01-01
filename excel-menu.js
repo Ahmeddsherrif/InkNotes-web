@@ -4,7 +4,7 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 
 // Thin line icons for headings and menu commands.
 const GLYPH = {
-  down: 'm6 9 6 6 6-6', asc: 'M12 19V5m-6 6 6-6 6 6', desc: 'M12 5v14m-6-6 6 6 6-6', funnel: 'M4 5h16l-6 7v6l-4 2v-8z', close: 'M6 6l12 12M18 6 6 18',
+  down: 'm6 9 6 6 6-6', left: 'M19 12H5m6-6-6 6 6 6', right: 'M5 12h14m-6-6 6 6-6 6', column: 'M8 3h8v18H8z', row: 'M3 8h18v8H3z', asc: 'M12 19V5m-6 6 6-6 6 6', desc: 'M12 5v14m-6-6 6 6 6-6', funnel: 'M4 5h16l-6 7v6l-4 2v-8z', close: 'M6 6l12 12M18 6 6 18',
   manual: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01', tag: 'M4 12V4h8l8 8-8 8zM8.500 8.500h.01',
   select: 'M4 4h16v16H4zM8 12l3 3 5-6', unselect: 'M4 4h16v16H4z', hide: 'M3 3l18 18M10.500 6.200C17 5 22 12 22 12a17 17 0 0 1-3 3.500M6.500 7.500A17 17 0 0 0 2 12s3.500 6 10 6a10 10 0 0 0 4-.800',
   show: 'M2 12s3.500-6 10-6 10 6 10 6-3.500 6-10 6-10-6-10-6zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13'
@@ -20,10 +20,10 @@ export function item(text, run, { icon, on = false, danger = false, off = false 
   if (icon) b.prepend(glyph(icon));
   return b;
 }
-export const tick = (text, checked, change, extra = '') => {
+export const tick = (text, checked, change, extra = '', mark = null) => {
   const input = el('input', { type: 'checkbox', checked });
   input.onchange = () => change(input.checked);
-  return el('label', { className: 'xl-row' }, input, el('span', { textContent: text }), el('small', { textContent: extra }));
+  return el('label', { className: 'xl-row' }, input, mark, el('span', { textContent: text }), el('small', { textContent: extra }));
 };
 
 // Search box and ticks, with "(Select all)" over whatever the search leaves.
@@ -37,7 +37,7 @@ export function checklist({ entries, set, total, empty = 'No matching values', q
     const change = (keys, on) => { set(keys, on); paint(); };
     const all = tick(q ? '(Select all results)' : '(Select all)', found.every((e) => e.checked), (on) => change(found.map((e) => e.key), on), String(total ?? found.length));
     all.firstChild.indeterminate = found.some((e) => e.checked) && found.some((e) => !e.checked);
-    list.replaceChildren(all, ...found.map((e) => tick(e.text, e.checked, (on) => change([e.key], on), e.count === undefined ? '' : String(e.count))));
+    list.replaceChildren(all, ...found.map((e) => tick(e.text, e.checked, (on) => change([e.key], on), e.count === undefined ? '' : String(e.count), e.mark)));
     list.scrollTop = top;
   }
   input.oninput = () => { typed?.(input.value); paint(); };

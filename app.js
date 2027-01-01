@@ -1,3 +1,4 @@
+import { glideRows } from './drag-card.js';
 import { Commands, TOOLS, bindKeys } from './commands.js';
 import { bindSettings } from './settings-host.js';
 import { View } from './view.js';
@@ -25,12 +26,15 @@ import { Icons } from './icons.js';
 import { Manager } from './manager.js';
 import { Trash } from './trash.js';
 import { SideMode } from './sidemode.js';
+import { PageLock } from './readonly.js';
+import { TemplateView } from './template-view.js';
 import { InlineRename } from './rename.js';
 import { Undo } from './undo.js';
 import { OneNote } from './onenote.js';
 import { ObjectNode } from './object-node.js';
 import { Sheet } from './sheet.js';
 import { Paper } from './templates.js';
+import { Slots } from './slot-model.js';
 import { Account } from './account.js';
 import { Organize } from './organize.js';
 import { GTD } from './gtd.js';
@@ -59,7 +63,7 @@ import { Detect } from './detect.js';
   if (!tree) {
     const page = { ...newPage('Welcome'), id: 'welcome-page' }, sec = { ...newSection('Quick notes'), id: 'welcome-section' };
     sec.pages.push(page);
-    tree = { notebooks: [{ id: 'welcome-book', name: 'My notebook', open: true, sections: [sec] }], sel: { sec: sec.id, page: page.id }, finger: false };
+    tree = { notebooks: [{ id: 'welcome-book', name: 'My notebook', open: true, sections: [sec] }], sel: { sec: sec.id, page: page.id } };
     await Store.set('tree', tree);
     await Store.set('page:' + page.id, { template: 'blank', items: [{ id: 'welcome-text', t: 'text', x: 40, y: 140, size: 20, c: '#1b1b1f', s: 'Write with your pen. Pinch to zoom, two fingers to move.\nHold a page or section, then drag it to move it.' }] });
   }
@@ -74,7 +78,7 @@ import { Detect } from './detect.js';
   const curPage = () => curSection()?.pages.find((p) => p.id === tree.sel.page);
 
   // ---- saving ----
-  let dirty = null, timer = 0, chain = Promise.resolve(), openId = null, editing = null;
+  let dirty = null, timer = 0, chain = Promise.resolve(), openId = null;
   let quick = null, capturing = false, started = false;
   const report = (e) => { Log.fail('Saving failed', e, 'storage'); Health.set('save', 'A save failed', e?.message || String(e), 'Export a backup now, then reload the app.', 'storage'); ask('Saving failed: ' + (e?.message || e) + '. Export a backup now.', null); };
   // Every storage job runs in turn, so a save and a sync never overwrite each other.
@@ -97,18 +101,16 @@ import { Detect } from './detect.js';
       const [id, data] = dirty; dirty = null;
       data.items.forEach((s) => { s.id ||= uid(); });
       const copy = copyPage(data);
-      const tpl = tree.templates?.find((t) => t.id === id);
-      if (tpl) { tpl.edited = Date.now(); Library.forget(id); saveTree(); }
       serial(async () => { await Sync.trackPage(id, await Store.get('page:' + id), copy); await Store.set('page:' + id, copy); thumbStale(id, copy); Log.debug(`Saved page: ${copy.items.length} item(s)`, 'editor'); });
     }
     return chain;
   }
   const saveTree = () => { keepPrefs(); serial(async () => { await Store.set('tree', tree); await Sync.trackTree(tree); }); };
-  Ink.hooks.change = () => { dirty = [openId, Ink.page]; since ||= Date.now(); saveSoon(); Bus.emit('page'); };
+  Ink.hooks.change = () => { if (!openId) return; dirty = [openId, Ink.page]; since ||= Date.now(); saveSoon(); Bus.emit('page'); };
   // Saves after a pause, but never leaves work unsaved for much more than a minute.
   function saveSoon() { clearTimeout(timer); timer = setTimeout(() => { if (!Ink.busy) flush(); }, Math.max(0, Math.min(3000, since + 60000 - Date.now()))); }
   Bus.on('idle', () => { if (dirty) saveSoon(); });
-  Ink.hooks.draft = (data) => { dirty = [openId, data]; clearTimeout(timer); timer = setTimeout(flush, 500); };
+  Ink.hooks.draft = (data) => { if (!openId) return; dirty = [openId, data]; clearTimeout(timer); timer = setTimeout(flush, 500); };
   addEventListener('pagehide', () => { Ink.finishText(); flush().then(Sync.flush); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { Ink.finishText(); flush().then(Sync.flush); window.desktop?.flush(); } });
   navigator.storage?.persist?.();
@@ -119,29 +121,31 @@ import { Detect } from './detect.js';
   };
   const headerOf = (p) => ({ title: p.title, date: dateText(p.created), editable: true });
   let loading = 0;
+  // Every open page has the design tools, in the Layout panel.
   async function openPage() {
-    if (Trash.on) return; // the canvas is showing a deleted page
+    if (SideMode.reading) return; // the canvas is showing a page to be read
     const n = ++loading, p = curPage();
-    editing = null; $('tplbar').hidden = true;
+    // A read-only page is shown like no page is open for editing: nothing on it can be saved.
+    const frozen = !!p && Inbox.frozen(p.id);
     Ink.finishText(); flush();
     if (started && quick && quick.id !== p?.id) settleQuick();
     $('empty').hidden = !!p;
     $('empty').textContent = openBooks().length ? 'Add a section, then a page.' : 'All notebooks are closed. Open one from More Notebooks.';
     await serial(async () => {
-      const data = p && ((await Store.get('page:' + p.id)) || { ...(await Library.fresh(curSection().template)), items: [] });
+      const data = p && ((frozen ? { template: 'blank', items: [] } : await Store.get('page:' + p.id)) || { ...(await Library.fresh(curSection().template)), items: [] });
       if (n !== loading) return;
       flush(); // ink drawn while this page was loading stays with the old one
-      openId = p?.id || null;
+      openId = frozen ? null : p?.id || null;
       if (p) remember(p.id);
       if (p) Log.debug(`Opened page “${p.title}” · ${data.items.length} item(s)`, 'editor');
-      Ink.load(data || null, p && headerOf(p));
+      PageLock.load(data || null, p && headerOf(p), frozen ? 'Built-in · Read only' : '');
       Bus.emit('open');
     });
   }
 
   Ink.hooks.header = (kind, box) => {
     const id = openId, find = () => sections().flatMap((x) => x.pages).find((p) => p.id === id), p = find();
-    if (!p || editing || (kind === 'title' && Inbox.isAuto(p.title))) return;
+    if (!p || (kind === 'title' && Inbox.isAuto(p.title))) return;
     HeaderEdit.open(kind, box, p, (key, value) => {
       const now = find(); // a sync may have rebuilt the tree meanwhile
       if (!now || now[key] === value) return;
@@ -169,7 +173,7 @@ import { Detect } from './detect.js';
     note.textContent = previews.get(id) || 'No additional text';
   }
   const watcher = new IntersectionObserver((list) => list.forEach((e) => { if (e.isIntersecting) { watcher.unobserve(e.target); drawPreview(e.target); } }));
-  const previewOf = (data) => (data?.items || []).filter((s) => s.t === 'text').map((s) => s.s).join(' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const previewOf = (data) => (data?.items || []).filter((s) => s.t === 'text' && !s.tp).map((s) => s.s).join(' ').replace(/\s+/g, ' ').trim().slice(0, 80);
   function thumbStale(id, data) { // with the saved data at hand, the page is not read back from storage
     if (data) previews.set(id, previewOf(data)); else previews.delete(id);
     document.querySelectorAll(`em[data-page="${CSS.escape(id)}"]`).forEach(drawPreview);
@@ -197,9 +201,11 @@ import { Detect } from './detect.js';
     can: (id) => !Inbox.locked(id),
     select: (ids) => { clearPicked(); startPicking(kind); picking = true; ids.filter((id) => pickable(kind, id)).forEach((id) => picked.add(id)); if (kind === 'object') toPage(); else paintPicked(); },
     unselect: () => clearPicked(),
+    category: (ids) => categoryItems(kind, ids),
+    labels: (ids) => labelItems(kind, ids),
     remove: async (ids) => { if (await ask(`Move ${word(kind, ids.length)} to the trash?`, null)) { pickKind = kind; await trashItems(kind, ids); } }
   });
-  const bar = (id, host, kind, noun, more = {}) => ListBar({ id, before: $(host), noun, get: (e) => e[0], name: (o) => o.name || o.title || '', onChange: () => renderLists(), actions: [['Manage labels…', () => View.setTab('labels')]], commands: listCommands(kind), ...more });
+  const bar = (id, host, kind, noun, more = {}) => ListBar({ id, before: $(host), noun, get: (e) => e[0], name: (o) => o.name || o.title || '', onChange: () => renderLists(), commands: listCommands(kind), ...more });
   const bars = {
     book: bar('books', 'recentBtn', 'book', 'notebooks'), // above Recent notes, level with the other headers
     section: bar('sections', 'tabs', 'section', 'sections'),
@@ -324,7 +330,9 @@ import { Detect } from './detect.js';
     tree.sel = { nb: nb?.id, sec: sec?.id, page: sec?.pages[0]?.id };
     saveTree(); renderLists(); openPage();
   }
+  const isTemplates = (sec) => !!tree.notebooks.find((n) => n.id === Inbox.TEMPLATES)?.sections.includes(sec);
   function renderLists() {
+    $('newFromTpl').hidden = isTemplates(curSection());
     Manager.refresh();
     Inbox.arrange(tree);
     libraryGroup([
@@ -354,20 +362,23 @@ import { Detect } from './detect.js';
     $('pageCount').textContent = shownPages.found.length;
     if (!bars.page.arranged && !recentView && !fixed) {
       const all = shownPages.groups.flatMap(([, list]) => list), pinned = all.filter(([p]) => p.pin);
-      if (pinned.length) shownPages.groups = [['Pinned', pinned], ['Pages', all.filter(([p]) => !p.pin)]].filter(([, list]) => list.length);
+      const rest = all.filter(([p]) => !p.pin);
+      // With built-in pages the headings are theirs and yours, as for sections and notebooks; pinned ones just come first.
+      if (pinned.length) shownPages.groups = all.some(([p]) => p.special) ? [['', [...pinned, ...rest]]]
+        : [['Pinned', pinned], ['Pages', rest]].filter(([, list]) => list.length);
     }
     shown.page = listed(shownPages).filter((x) => !x.head).map(([p]) => p.id);
     if (!nodeDrag.active) for (const id of picked) if (!shown[pickKind].includes(id)) picked.delete(id);
-    renderLevel('page', listed(shownPages), !!sec);
+    renderLevel('page', recentView ? listed(shownPages) : arranged(shownPages, ([p]) => p, 'pages'), !!sec);
     paintPicked();
     if (shownPage !== tree.sel.page) { shownPage = tree.sel.page; $('pageList').querySelector('.item.sel')?.scrollIntoView({ block: 'nearest' }); }
     windowTitle();
   }
   // A view over the page is named in the title; otherwise the open page is.
   function windowTitle() {
-    if (Trash.on) return;
+    if (SideMode.reading) return;
     const over = document.body.classList, p = curPage();
-    const view = over.contains('mgrview') ? { labels: 'Labels', categories: 'Categories' }[$('dock').dataset.on] : over.contains('tplview') ? 'Templates' : '';
+    const view = over.contains('mgrview') ? { labels: 'Labels', categories: 'Categories' }[$('dock').dataset.on] : '';
     const title = view || p?.title;
     document.title = title ? `${title}  -  Ink Notes` : 'Ink Notes';
     $('winTitle').textContent = view || curBook()?.name || 'Ink Notes';
@@ -390,7 +401,7 @@ import { Detect } from './detect.js';
     const obj = [...tree.notebooks, ...tree.notebooks.flatMap(groupsOf), ...sections(), ...sections().flatMap((x) => x.pages)].find((o) => o.id === old.id);
     if (!name || !obj || (key === 'title' && Inbox.isAuto(name))) return; // automatic names are never typed
     Log.audit(`Renamed “${obj[key]}” to “${name}”`); obj[key] = name; saveTree(); renderLists(); windowTitle();
-    const p = curPage(); if (p && !editing) Ink.header(headerOf(p));
+    const p = curPage(); if (p) Ink.header(headerOf(p));
   }
   // Keeps the selection pointing at something that exists.
   function reselect() {
@@ -493,11 +504,22 @@ import { Detect } from './detect.js';
       }
     }
   }
-  async function showTrash() {
+  // Hands the canvas and the sidebar to a read-only view. Nothing is open for editing meanwhile.
+  async function borrowCanvas() {
     Ink.finishText(); View.setTab('draw'); clearPicked(); await flush();
-    // whatever page was still loading is dropped; nothing is open for editing while in the trash
-    loading++; openId = null; editing = null; recentView = false; $('tplbar').hidden = true;
+    // whatever page was still loading is dropped
+    loading++; openId = null; recentView = false; 
     document.body.classList.remove('recent'); fly(3); View.showSidebar();
+  }
+  async function browseTemplates(actions) {
+    await borrowCanvas();
+    TemplateView.enter({
+      book: () => tree.notebooks.find((n) => n.id === Inbox.TEMPLATES), outline, folds, date: dateText,
+      closed: () => { renderLists(); openPage(); }
+    }, actions);
+  }
+  async function showTrash() {
+    await borrowCanvas();
     Trash.enter({
       bin: () => tree.bin || [], live: () => tree.notebooks, ask, lift, menu, date: dateText,
       exit: () => { renderLists(); openPage(); },
@@ -541,7 +563,8 @@ import { Detect } from './detect.js';
     if (pickable(kind, id)) e.push(['Select', () => selectOne(kind, id)]);
     if (kind === 'group') e.push(['New section here', () => addSection(parent, id)], ['New section group here', () => addGroup(parent, id)]);
     if (kind === 'book') e.push(['New section', () => addSection(obj)], ['New section group', () => addGroup(obj)], ['New notebook', addBook], ['Close notebook', () => closeBook(id)]);
-    if (kind === 'section') e.push(['New page here', () => { openSection(parent, obj); addPage(); }], ['Templates for this section…', () => { openSection(parent, obj); Library.open(); }],
+    if (kind === 'section') e.push(['New page here', () => { openSection(parent, obj); addPage(); }], ...(isTemplates(obj) ? [] : [['New page from template…', () => { openSection(parent, obj); Library.newPage(); }], ['Default template for new pages…', () => Library.setDefault(obj)]]),
+      ...(String(obj.template).startsWith('t:') ? [['No default template', () => { obj.template = 'blank'; saveTree(); }]] : []),
       ['Export as PDF', () => { openSection(parent, obj); exportPdf('section'); }], ['Colour'], { colors: COLORS, current: obj.color, pick: (c) => { obj.color = c; saveTree(); renderLists(); } });
     if (kind === 'page') e.push([obj.pin ? 'Unpin page' : 'Pin page', () => { obj.pin = obj.pin ? 0 : 1; relist(); }], ['New page', () => addPage()], ['Duplicate', () => duplicate(id)]);
     const pickThis = () => { if (kind === 'book') openSection(obj, obj.sections[0]); else if (kind === 'section') openSection(parent, obj); else { tree.sel = { sec: parent.id, page: id }; reselect(); openPage(); } };
@@ -555,6 +578,10 @@ import { Detect } from './detect.js';
       const pick = (t) => e.find((x) => x[0] === t), line = [' '];
       e.splice(0, e.length, ...['Open', 'Rename', obj.pin ? 'Unpin page' : 'Pin page', 'Category…', 'Labels…'].map(pick), line,
         ...['New page', 'Duplicate', 'Copy name', 'Select'].map(pick), line,
+        ...(isTemplates(parent) ? [] : [['New page from template…', () => { pickThis(); Library.newPage(); }], ['Apply template…', () => { pickThis(); Library.applyTo(); }]]),
+        ...(parent.id && tree.notebooks.find((n) => n.id === Inbox.TEMPLATES)?.sections.includes(parent)
+          ? []
+          : [['Save as template…', async () => { pickThis(); await openPage(); Library.savePage(); }]]), line,
         ...['Move to…', 'Move up', 'Move down'].map(pick), line,
         ['Export as PDF', () => { pickThis(); exportPdf('page'); }], ...['Send to OneNote', 'Save as .one file…'].map(pick), line,
         pick('Move page to trash'));
@@ -576,7 +603,7 @@ import { Detect } from './detect.js';
     const homes = new Set(things ? [openId] : found.map((f) => (kind === 'page' ? f.parent.id : groupOf(f.parent, f.obj) || f.parent.id)));
     const own = new Set(kind === 'group' ? found.flatMap((f) => subtree(f.parent, f.obj.id).groups.map((g) => g.id)) : []);
     const node = (type, obj, nb, kids, sec) => ({ type, obj, nb, kids, sec, name: obj.name ?? obj.title });
-    const pagesOf = (nb, sec) => [node('new', { id: `${sec.id}:new`, name: 'New page' }, nb, [], sec), ...sec.pages.map((p) => node('page', p, nb, [], sec))];
+    const pagesOf = (nb, sec) => [node('new', { id: `${sec.id}:new`, name: 'New page' }, nb, [], sec), ...sec.pages.filter((p) => !Inbox.frozen(p.id)).map((p) => node('page', p, nb, [], sec))];
     const inside = (nb, gid) => {
       const { sections: list, groups } = childrenOf(nb, gid);
       return [
@@ -869,7 +896,7 @@ import { Detect } from './detect.js';
       if (openId !== to) return;
     }
     if (!file.objects.length) return;
-    Ink.addItems(ObjectNode.unpack(Inbox.below(file, Ink.page.items), Ink.page.items, uid));
+    Ink.addItems(ObjectNode.unpack(Inbox.below(file, Ink.page.items), Ink.page.items, uid, true));
     await flush();
     if (cut) { clipped = null; await editPage(from, (items) => Inbox.without(items, ids)); }
     saveTree(); Sheet.reload(); ObjectPanel.refresh(true);
@@ -899,20 +926,7 @@ import { Detect } from './detect.js';
   // Writing on the page ends the selection, so Delete cannot hit anything by surprise.
   $('stage').addEventListener('pointerdown', () => { if (pickKind !== 'object' && (picked.size || picking)) clearPicked(); });
 
-  // Rows glide from where they were to where they are now.
-  const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  function glide(change) {
-    const rows = () => [...document.querySelectorAll('#bookList .item, #tabs .item, #pageList .item')];
-    const was = new Map(rows().map((el) => [el.dataset.id, el.getBoundingClientRect().top]));
-    change();
-    if (calm.matches) return;
-    for (const el of rows()) {
-      const top = was.get(el.dataset.id);
-      if (top === undefined) continue;
-      const by = top - el.getBoundingClientRect().top;
-      if (by) el.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.32,.72,0,1)' });
-    }
-  }
+  const glide = (change) => glideRows('#bookList .item, #tabs .item, #pageList .item', change);
 
   // Drag and drop of every sidebar row and object card (gesture: drag.js, rules: nodes.js).
   const nodeDrag = createNodeDrag({
@@ -957,7 +971,8 @@ import { Detect } from './detect.js';
     const sec = curSection(); if (!sec) return;
     bars.page.reset(); // a new page has no labels, so a filter would hide it
     const p = newPage(titleIn(sec.id)); sec.pages.push(p); Log.audit(`Added page to “${sec.name}”`);
-    const t = await Library.fresh(typeof key === 'string' ? key : sec.template), items = Ink.remap(t.items, uid);
+    await flush(); // the template may be the page just written on
+    const t = await Library.fresh(typeof key === 'string' ? key : isTemplates(sec) ? 'blank' : sec.template), items = Ink.remap(t.items, uid);
     serial(async () => { const data = { template: t.template, items }; await Sync.trackPage(p.id, null, data); await Store.set('page:' + p.id, data); });
     tree.sel.page = p.id; saveTree(); renderLists(); openPage();
   }
@@ -972,7 +987,6 @@ import { Detect } from './detect.js';
     get saveTree() { return saveTree; },
     get renderLists() { return renderLists; },
     get capturing() { return capturing; }, set capturing(v) { capturing = v; },
-    get editing() { return editing; },
     get openId() { return openId; },
     get recentView() { return recentView; }, set recentView(v) { recentView = v; },
     get addPage() { return addPage; },
@@ -1050,6 +1064,24 @@ import { Detect } from './detect.js';
       await Sync.trackPage(pageId, data, next); await Store.set('page:' + pageId, next);
     });
   }
+  // Changes records on every page, trash included, after a category or label is renamed or deleted.
+  async function retag(change) {
+    Ink.finishText(); await flush();
+    const moved = (before, after) => after.some((s, i) => s !== before[i]);
+    for (const p of [...sections().flatMap((x) => x.pages), ...(tree.bin || []).flatMap(pagesIn)]) {
+      if (p.id === openId && Ink.page) {
+        const items = Ink.page.items, next = items.map(change);
+        if (moved(items, next)) Ink.replaceItems(next);
+      } else await serial(async () => {
+        const data = await Store.get('page:' + p.id);
+        if (!data) return;
+        const next = { ...data, items: data.items.map(change) };
+        if (!moved(data.items, next.items)) return;
+        await Sync.trackPage(p.id, data, next); await Store.set('page:' + p.id, next); thumbStale(p.id);
+      });
+    }
+    await flush();
+  }
   // Every object on every page, closed notebooks and trash included.
   async function allObjects() {
     Ink.finishText(); await flush();
@@ -1092,7 +1124,7 @@ import { Detect } from './detect.js';
       if (objId) Ink.focusObject(objId, true);
     },
     tree: () => tree, records: allRecords, saveObject, ask: (...args) => ask(...args),
-    changed: () => { saveTree(); renderLists(); Library.refresh(); ObjectPanel.refresh(true); },
+    changed: () => { saveTree(); renderLists(); ObjectPanel.refresh(true); },
     // Leaves the manager and shows the notebook, section, page or object that was clicked.
     go: async (nbId, secId, pageId, objId, row) => {
       const nb = tree.notebooks.find((n) => n.id === nbId), sec = nb?.sections.find((x) => x.id === secId) || nb?.sections[0];
@@ -1107,9 +1139,10 @@ import { Detect } from './detect.js';
     }
   });
   Meta.init({
-    uid, ask: (...args) => ask(...args), tree: () => tree, objects: allObjects, saveObject,
+    uid, ask: (...args) => ask(...args), tree: () => tree, objects: allObjects, saveObject, retag,
     drop: (ids) => serial(() => Sync.remove(ids)),
-    changed: (reload) => { saveTree(); renderLists(); Library.refresh(); if (reload) Sheet.reload(); ObjectPanel.refresh(true); }
+    openManager: (kind) => View.setTab(kind === 'label' ? 'labels' : 'categories'),
+    changed: (reload) => { saveTree(); renderLists(); if (reload) Sheet.reload(); ObjectPanel.refresh(true); Bus.emit('render'); }
   });
   // Objects move with their ink, properties and sheet rows, to the bottom of the chosen page.
   async function moveObjects(ids, sec, target) {
@@ -1117,7 +1150,7 @@ import { Detect } from './detect.js';
     const from = openId, source = Ink.page;
     if (!from) return;
     const objs = source.items.filter((s) => s.t === 'obj' && ids.includes(s.id));
-    if (!objs.length) return;
+    if (!objs.length || (target && Inbox.frozen(target.id))) return;
     if (target?.id === from) {
       const mine = (s) => ids.includes(s.o);
       const [moved] = Inbox.below({ objects: [{ ink: source.items.filter(mine) }] }, source.items.filter((s) => !mine(s))).objects;
@@ -1216,14 +1249,14 @@ import { Detect } from './detect.js';
   const help = () => ask(Inbox.shortcut.get() + ' open or close quick capture\n' + TOOLS.map(([n, , key]) => key + ' ' + n.toLowerCase()).join(', ') + '\nCtrl+Z undo, Ctrl+Y redo, Delete removes a selection\nIn a list: Ctrl or Shift+click selects, Ctrl+A all, Ctrl+C, X, V copy, cut, paste\nPinch or Ctrl+wheel to zoom, two fingers to move\nHold or right-click a tab or page for its menu; hold and drag to move it', null);
   const below = (el, entries) => { const r = el.getBoundingClientRect(); menu(r.left, r.bottom + 4, entries); };
   Commands.define([
-    ['sync', 'Sync center', () => Account.center()], ['templates', 'Templates…', () => Library.open()], ['replay', 'Replay ink', () => Ink.replay()],
+    ['sync', 'Sync center', () => Account.center()], ['templates', 'Templates notebook', () => Library.open()], ['replay', 'Replay ink', () => Ink.replay()],
     ['logs', 'Activity log', () => $('open-logs').click()], ['help', 'Help and shortcuts', help],
     ['theme', 'Light appearance', () => toggleTheme(), () => ({ on: !Paper.dark })],
   ]);
   $('more').onclick = () => below($('more'), Commands.menu('App', ['sync', 'templates', 'replay', 'logs', 'help']));
   // Every import and export lives behind this one button, including those of the open sheet and objects.
   $('export').onclick = () => below($('export'), [
-    ...(Sheet.isOpen ? [['Sheet table'], ...Sheet.transfer()] : []),
+
     ['PDF'], ['This page', () => exportPdf('page')], ['This section', () => exportPdf('section')], ['This notebook', () => exportPdf('book')],
     ['Image'], ['This page as PNG', exportPng],
     ['Objects'], ...ObjectPanel.transfer(),
@@ -1277,15 +1310,14 @@ import { Detect } from './detect.js';
         (tree.prefs ||= {})[name] = { v, at: records['pref-' + name].at || 1 }; seen[name] = v; applied = true;
       }
       if (applied) { window.desktop?.setBackground(null, Inbox.shortcut.get()); toolbar(); Log.info('Settings updated from another device', 'sync', 'sync'); }
-      Library.refresh();
+      if (tree.adopted) { delete tree.adopted; saveTree(); }
       const sec = curSection() || curBook()?.sections[0];
       const page = sec?.pages.find((p) => p.id === tree.sel.page) || sec?.pages[0];
       tree.sel = { nb: curBook()?.id, sec: sec?.id, page: page?.id };
       await Store.set('tree', tree);
       renderLists();
       if ($('moreDlg').open) fillMore();
-      if (editing) { if (!tree.templates.some((t) => t.id === editing)) setTimeout(openPage); }
-      else if (page?.id !== openId) setTimeout(openPage);
+      if (page?.id !== openId && !Inbox.frozen(page?.id)) setTimeout(openPage);
       else if (page && (page.title !== title || page.created !== before?.created)) Ink.header(headerOf(page));
     },
     async page(id, changes) {
@@ -1298,7 +1330,6 @@ import { Detect } from './detect.js';
       }
       data.items = [...items.values()];
       await Store.set('page:' + id, data);
-      Library.forget(id);
       thumbStale(id);
       if (id === openId) { Ink.merge(changes); ObjectPanel.refresh(); }
     }
@@ -1310,7 +1341,7 @@ import { Detect } from './detect.js';
   const history = () => Commands.menu('History', ['undo', 'redo']);
   const toolItems = () => [['Tools'], ...TOOLS.map(([n, t, key]) => [n, () => setTool(t), { key, on: s.tool === t }])];
   Ctx.app = (e) => {
-    if (Trash.on || (SideMode.on && e.target.closest('#nav'))) return [];
+    if (SideMode.reading || (SideMode.on && e.target.closest('#nav'))) return [];
     const t = e.target, x = e.clientX, y = e.clientY, at = { clientX: x, clientY: y };
     if (t.closest('#stage')) {
       if (!openId) return appItems();
@@ -1320,7 +1351,7 @@ import { Detect } from './detect.js';
         ['Danger'], ['Delete', () => $('selDel').click(), { key: 'Del', danger: true }]];
       return [...history(), ['Insert'], ['Paste here', () => Ink.paste(at), { off: !Ink.canPaste }], ['Text here', () => { setTool('text'); Ink.textAt(at); }],
         ['Select all', Ink.selectAll], ['New page', () => addPage()], ...toolItems(), ...viewItems(),
-        ['Page'], ['Templates…', () => Library.open()], ['Rename page…', () => rename(curPage(), 'title'), { off: !curPage() }]];
+        ['Page'], ...(isTemplates(curSection()) ? [] : [['Apply template…', () => Library.applyTo()], ['New page from template…', () => Library.newPage()]]), ['Rename page…', () => rename(curPage(), 'title'), { off: !curPage() }]];
     }
     const pen = t.closest('#penRow .pen'), i = pen ? [...$('penRow').children].indexOf(pen) - 1 : -2;
     if (i >= 0) {
@@ -1334,10 +1365,10 @@ import { Detect } from './detect.js';
     if (i === -1) return [['Eraser'], ['Use', () => setTool('eraser')], ['Size…', () => { setTool('eraser'); popup($('penRow').children[0], 'eraser'); }]];
     if (t.closest('#zoom')) return [...viewItems(), ['Zoom level'], ...[0.5, 1, 1.5, 2].map((z) => [`${z * 100}%`, () => Ink.setZoom(z)])];
     if (t.closest('#dock')) return [['Toolbar'], ['Add pen or highlighter…', () => $('addPen').click()], ['Shapes…', () => $('shapes').click()],
-      ['Straight lines', () => $('ruler').click(), { on: !!s.ruler }], ['Draw with a finger', () => $('finger').click(), { on: s.finger }], ...toolItems()];
+      ...toolItems()];
     if (t.closest('#history')) return history();
     if (t.closest('#books')) return [['Notebooks'], ['New notebook', addBook]];
-    if (t.closest('#pages')) return [['Pages'], ['New page', () => addPage(), { off: !curSection() }], ['Templates…', () => Library.open()],
+    if (t.closest('#pages')) return [['Pages'], ['New page', () => addPage(), { off: !curSection() }], ...(isTemplates(curSection()) ? [] : [['New page from template…', () => Library.newPage(), { off: !curSection() }]]),
       ['Sort, filter and group…', () => bars.page.open()]];
     if (t.closest('#nav')) return [['Organise'], ['New section', () => addSection(curBook()), { off: !curBook() }], ['New section group', () => addGroup(curBook()), { off: !curBook() }], ['New notebook', addBook], ['Manage labels and categories…', () => Meta.manage()]];
     if (t.closest('#export')) { $('export').click(); return []; }
@@ -1359,7 +1390,7 @@ import { Detect } from './detect.js';
     picked: () => (pickKind === 'object' ? [...picked] : []), clearPicked: () => clearPicked(),
     uid, tree: () => tree, saveTree: () => { saveTree(); renderLists(); },
     flush: async () => { Ink.finishText(); await flush(); await serial(() => {}); },
-    page: () => (openId && !editing ? curPage() : null),
+    page: () => (openId ? curPage() : null),
     read: (id) => (id === openId ? Ink.page : serial(() => Store.get('page:' + id))),
     // Changes any page's items, the open one included; a page with nothing stored yet starts blank.
     edit: async (id, change) => {
@@ -1400,10 +1431,10 @@ import { Detect } from './detect.js';
     if (on === 'objects') { if (toolBefore === null) { toolBefore = s.tool; setTool('select'); } }
     else if (toolBefore !== null) { setTool(toolBefore); toolBefore = null; }
     $('dock').dataset.on = on; $('pop').hidden = true;
+    Ink.markTemplate(on === 'objects');
     if (on === 'sheet') Sheet.open(); else Sheet.close();
     const tags = on === 'labels' || on === 'categories';
     if (tags) Manager.open(on === 'labels' ? 'label' : 'category'); else Manager.close();
-    if (on === 'templates') Library.show(); else Library.hide();
     document.querySelectorAll('.rrow').forEach((r) => { r.hidden = r.dataset.tab !== (tags ? 'manager' : on); });
     if (on === 'objects') ObjectPanel.reveal(innerWidth > 600);
     windowTitle();
@@ -1432,55 +1463,30 @@ import { Detect } from './detect.js';
       $('penRow').children[i + 1].click();
     }
   });
-  // A template opens on the canvas like a page: draw on it, and it saves and syncs by itself.
-  async function editTemplate(t) {
-    SideMode.leave();
-    Ink.finishText(); await flush();
-    const n = ++loading;
-    await serial(async () => {
-      const data = (await Store.get('page:' + t.id)) || { template: 'blank', items: [] };
-      if (n !== loading) return;
-      flush(); openId = editing = t.id; $('empty').hidden = true;
-      Ink.load(data, { title: t.name, date: 'Template' });
-      $('tplbar').querySelector('b').textContent = `Editing template “${t.name}”`;
-      $('tplbar').hidden = false;
-      View.showSidebar();
-      ObjectPanel.reveal();
-    });
-  }
-  const leave = (run) => async () => {
-    const id = editing;
-    Ink.finishText(); await flush(); await serial(() => {});
-    if (id) await run(id);
-  };
-  $('tplDone').onclick = leave(async (id) => { await openPage(); await Library.done(id); });
-  $('tplNext').onclick = leave(async (id) => { await openPage(); await Library.done(id, true); });
-  $('tplCancel').onclick = leave(async (id) => { await openPage(); await Library.cancel(id); });
   Organize.init({
     ask, uid, backup, deliver: (blob, name) => deliver(blob, name), tree: () => tree,
     flush: () => { Ink.finishText(); return flush(); },
     read: (id) => serial(() => Store.get('page:' + id)),
     write: (id, data) => serial(async () => { await Sync.trackPage(id, await Store.get('page:' + id), data); await Store.set('page:' + id, data); thumbStale(id); }),
-    refresh: () => { openId = null; Library.refresh(); reselect(); openPage(); }
+    refresh: () => { openId = null; reselect(); openPage(); }
   });
   await Library.init({
-    ask, flush, edit: editTemplate, newPage: (key) => addPage(key), deliver: (blob, name) => deliver(blob, name), title: () => curPage()?.title || 'My template',
+    ask, flush, browse: browseTemplates, ready: () => openPage(), newPage: (key) => addPage(key), deliver: (blob, name) => deliver(blob, name),
     write: (id, data) => serial(async () => { await Sync.trackPage(id, await Store.get('page:' + id), data); await Store.set('page:' + id, data); }),
-    drop: (ids) => { serial(() => Sync.remove(ids)); serial(() => Store.del(ids.map((id) => 'page:' + id))); if (ids.includes(editing)) openPage(); }, tree: () => tree, section: curSection, page: () => Ink.page, save: saveTree,
-    apply(paper, items) { Ink.page.template = paper; Ink.hooks.change(); Ink.invalidate(); Ink.stamp(items); },
-    async applySection(paper) {
-      const sec = curSection();
-      for (const p of sec.pages) {
-        if (p.id === openId) { Ink.page.template = paper; Ink.hooks.change(); Ink.invalidate(); continue; }
-        await serial(async () => {
-          const data = await Store.get('page:' + p.id);
-          if (!data) return;
-          const next = { ...data, template: paper };
-          await Sync.trackPage(p.id, data, next); await Store.set('page:' + p.id, next);
-        });
-      }
+    tree: () => tree, section: curSection, curPage, page: () => (openId ? Ink.page : null),
+    save: () => { saveTree(); renderLists(); }, open: () => { View.setTab('draw'); View.showSidebar(); openBook(Inbox.TEMPLATES); },
+    paper(value) { Ink.page.template = value; Ink.hooks.change(); Ink.invalidate(); },
+    apply(paper, items) {
+      Ink.page.template = paper; Ink.hooks.change(); Ink.invalidate();
+      if (!items.some((s) => s.slot || s.band)) return Ink.stamp(items);
+      // A layout replaces the page's previous one, and the objects move into the new placeholders.
+      const add = Ink.remap(JSON.parse(JSON.stringify(items)), uid), now = Ink.page.items;
+      const next = [...now.filter((s) => !(s.tp && !s.o) && !s.slot && !s.band), ...add];
+      const after = Slots.patch(next, Slots.arrange(next, Ink.bounds)), had = new Set(now), kept = new Set(after);
+      Ink.swap(now.filter((s) => !kept.has(s)), after.filter((s) => !had.has(s)));
     }
   });
+  $('newFromTpl').onclick = () => Library.newPage();
   Log.info(`Ink Notes started (${window.desktop ? 'desktop' : 'web'}): ${tree.notebooks.length} notebook(s), ${sections().length} section(s), ${sections().reduce((n, x) => n + x.pages.length, 0)} page(s)`, 'app');
   await Account.init({ flush: () => { Ink.finishText(); return flush(); } });
   await Sync.start(host, tree);

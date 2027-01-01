@@ -268,7 +268,7 @@ export const Sync = (() => {
     for (const [id, rec] of Object.entries(flatten(tree))) {
       if (base[id]?.gone) continue;
       // The untouched starter notebook never overrides what Drive already has.
-      const t = rec.at || (!base[id] && id.startsWith('welcome-') ? 1 : Date.now());
+      const t = rec.at || (!base[id] && /^(welcome|tpl)-/.test(id) ? 1 : Date.now());
       if (!base[id] && (rec.kind === 'page' || rec.kind === 'tpl')) added.push([id, t]);
       for (const f of FIELDS) {
         if (rec[f] === undefined || base[id]?.[f] === rec[f]) continue;

@@ -20,7 +20,7 @@ export function createTransfer(ctx) {
     try { await Pdf.save(pages, name.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() || 'InkNotes'); }
     catch (e) { Log.fail('PDF export failed', e, 'export'); ctx.ask('PDF export failed: ' + (e?.message || e), null); }
   }
-  const exportPng = async () => { if (Ink.page) deliver(await Ink.exportPNG(), `${ctx.curPage().title.replace(/[^\p{L}\p{N} ._-]/gu, '') || 'page'}.png`); };
+  const exportPng = async () => { if (Ink.hasPage) deliver(await Ink.exportPNG(), `${ctx.curPage().title.replace(/[^\p{L}\p{N} ._-]/gu, '') || 'page'}.png`); };
 
   // ---- export and backup ----
   async function deliver(blob, name) {

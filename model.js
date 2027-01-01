@@ -3,7 +3,7 @@
 export const Model = (() => {
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   // Sheet rows and sheet layouts are records of type 'obj' too, but they are not objects.
-  const isObject = (s) => s.t === 'obj' && !s.row && !s.sheet;
+  const isObject = (s) => s.t === 'obj' && !s.row && !s.sheet && !s.slot;
   const isInk = (s) => s.t !== 'obj';
   const create = (props) => ({ id: uid(), t: 'obj', name: '', cat: '', tags: '', label: '', created: Date.now(), ...props });
 
@@ -18,12 +18,12 @@ export const Model = (() => {
     return items.filter((s) => s.t === 'obj' && keep(s)).map((obj) => ({ obj, strokes: ink.get(obj.id) || [] }));
   }
   const withInk = (items, keep) => group(items, keep).filter((g) => g.strokes.length);
-  const visible = (items) => withInk(items).filter((g) => !g.obj.hide);
-  const hiddenIds = (items) => new Set(items.filter((s) => s.t === 'obj' && s.hide).map((s) => s.id));
+  const visible = (items) => withInk(items).filter((g) => !g.obj.hide && !g.obj.hb);
+  const hiddenIds = (items) => new Set(items.filter((s) => s.hb || (s.t === 'obj' && s.hide)).map((s) => s.id));
   // Ink that no object record claims.
   function loose(items) {
     const ids = new Set(items.filter((s) => s.t === 'obj').map((s) => s.id));
-    return items.filter((s) => isInk(s) && !ids.has(s.o));
+    return items.filter((s) => isInk(s) && !s.tp && !ids.has(s.o));
   }
 
   const AUTO = /^Object (\d+)$/;

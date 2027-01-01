@@ -1,476 +1,175 @@
 import { inkPreview } from './preview.js';
-import { columnDrop, glyph, headLabel, popover, shut, tick } from './excel-menu.js';
-import { dragGesture } from './drag.js';
-import { ObjectNode } from './object-node.js';
-import { Icons } from './icons.js';
-import { Ctx } from './ctx.js';
-import { InlineRename } from './rename.js';
 import { Meta } from './meta.js';
-import { Undo } from './undo.js';
-import { ObjectPanel } from './objects.js';
 import { Model } from './model.js';
-// Sheet view: a typed table for each page. Columns have a type, and every row can link to the page's objects.
-// Both are records on the page (t:'obj', never drawn), so they save, sync and copy with it:
-//   {sheet:1, cols:[{name, type, options}]}   {row:1, n: position, f:{column: value}, cat, tags, links:[object id]}
+// Sheets has one job: give the page's objects a category and labels.
 export const Sheet = (() => {
-  const { TYPES, SINGLE } = ObjectNode;
-  const picked = new Set(); // rows chosen by their number; actions use these, or every listed row
-  let defs = {}, reset, host, rows = [], cols = [], objects = [], sort = null, search = '', filters = {}, seen = '';
-  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-  const btn = (textContent, onclick, title = '', className = '') => Icons.compact(el('button', { type: 'button', textContent, onclick, title, className }));
-  const box = el('section', { id: 'sheet', className: 'dock', hidden: true });
-  const head = el('thead'), body = el('tbody'), count = el('small'), lists = el('div');
-  const find = el('input', { type: 'search', placeholder: 'Search sheet', ariaLabel: 'Search sheet' });
-  const def = (c) => ({ name: c, type: 'text', ...defs[c] });
-  const get = (r, c) => (c === '#linked' ? names({ obj: r }).join('; ') : ObjectNode.read(r, def(c)));
+  const picked = new Set();
+  let host, search = '', seen = '', past = [], pageAt = null, filtering = false;
+  const VIEW = 'inknotes.sheets.view', view = { group: 'cat', sort: 'created', desc: false, list: false };
+  try { Object.assign(view, JSON.parse(localStorage.getItem(VIEW))); } catch { /* defaults */ }
+  const keepView = () => { try { localStorage.setItem(VIEW, JSON.stringify(view)); } catch { /* not kept */ } };
+  const filters = { cat: new Set(), label: new Set(), colour: new Set() }, shut = new Set();
+  Meta.onReplace((kind, from, to) => { const set = filters[kind === 'label' ? 'label' : 'cat']; if (set.delete(from) && to) set.add(to); });
+  // The three things objects can be grouped and filtered by.
+  const FACETS = {
+    cat: { title: 'Category', kind: 'category', none: 'No category', of: (r) => (r.cat ? [r.cat] : []) },
+    label: { title: 'Label', kind: 'label', none: 'No labels', of: (r) => r.labels },
+    colour: { title: 'Colour', none: 'No colour', of: (r) => (r.obj.label ? [r.obj.label] : []) }
+  };
+  const valuesOf = (f, r) => { const v = FACETS[f].of(r); return v.length ? v : ['']; };
+  const SORTS = { created: 'Date created', name: 'Name', cat: 'Category', labels: 'Number of labels', page: 'Position on page' };
+  const top = (r) => Math.min(...r.strokes.map((x) => (x.p ? x.p[1] : x.y)));
+  const COMPARE = {
+    created: (a, b) => (a.obj.created || 0) - (b.obj.created || 0),
+    name: (a, b) => (a.obj.name || '').localeCompare(b.obj.name || '', undefined, { numeric: true }),
+    cat: (a, b) => a.cat.localeCompare(b.cat),
+    labels: (a, b) => a.labels.length - b.labels.length,
+    page: (a, b) => top(a) - top(b)
+  };
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
+  const btn = (textContent, onclick, props = {}) => el('button', { type: 'button', textContent, onclick, ...props });
+  const box = el('section', { id: 'assign', hidden: true }), main = el('div', { className: 'as-main' }), rail = el('aside', { className: 'as-rail' });
+  const tools = el('div', { className: 'as-tools' });
+  const key = (v) => String(v).trim().toLowerCase();
   const items = () => host.page()?.items || [];
-  const signature = () => `${host.pageId()}|` + JSON.stringify(items().filter((s) => s.t === 'obj' || s.o).map((s) => (s.row || s.sheet ? s : [s.o || s.id, s.name])));
-  function write(record) { host.put(record); seen = signature(); }
-  function setColumns(next) {
-    cols = next;
-    const now = items().find((s) => s.sheet), list = next.map(def);
-    write(now ? { ...now, cols: list } : { id: host.uid(), t: 'obj', sheet: 1, cols: list });
-  }
-  function save(r, col, value) {
-    if (get(r.obj, col) === value) return;
-    r.obj = ObjectNode.write(r.obj, def(col), value); write(r.obj);
-  }
-  // Adds empty rows until there are `count` of them.
-  function grow(count) {
-    if (!items().some((s) => s.sheet)) setColumns(cols);
-    while (rows.length < count) {
-      const obj = { id: host.uid(), t: 'obj', row: 1, n: (rows[rows.length - 1]?.obj.n || 0) + 1, f: {}, links: [] };
-      rows.push({ obj }); write(obj);
-    }
-  }
-  const clean = (name) => String(name || '').replace(/[.#$/[\]]/g, ' ').trim();
-  function column(name) {
-    const c = clean(name);
-    return !c || /^(objects|linked|__proto__)$/i.test(c) ? '' : cols.find((x) => x.toLowerCase() === c.toLowerCase()) || c;
-  }
-  function addColumn(name, type = 'text') {
-    const same = SINGLE[type] && cols.find((x) => def(x).type === type), c = same || column(name);
-    if (c && !cols.includes(c)) { defs[c] = { type, ...(type === 'list' && { options: [] }) }; setColumns([...cols, c]); }
-    return c;
-  }
-  function newColumn(anchor) {
-    const at = anchor.getBoundingClientRect();
-    Ctx.show(at.left, at.bottom, [['Column type'], ...Object.entries(TYPES).map(([type, text]) => [text, async () => {
-      const name = SINGLE[type] ? text : await InlineRename(anchor, '');
-      const c = name && addColumn(name, type);
-      if (!c) return;
-      keep({ hidden: view().hidden.filter((x) => x !== c) }); draw();
-    }])]);
-  }
-  function addRow() { grow(rows.length + 1); search = find.value = ''; filters = {}; draw(); body.querySelector(`tr[data-id="${CSS.escape(rows[rows.length - 1].obj.id)}"] input, tr[data-id="${CSS.escape(rows[rows.length - 1].obj.id)}"] select`)?.focus(); }
+  const signature = () => `${host.pageId()}|` + JSON.stringify(items().filter((s) => s.t === 'obj' || s.o).map((s) => (s.t === 'obj' ? s : s.o)));
+  const rowsOf = (id) => items().filter((s) => s.row && s.links?.includes(id));
+  // Values set earlier on linked sheet rows still count.
+  const marks = (obj) => {
+    const rows = rowsOf(obj.id);
+    return { cat: rows.find((r) => r.cat)?.cat || obj.cat || '', labels: Meta.split([obj.tags, ...rows.map((r) => r.tags)].join(';')) };
+  };
+  const all = () => Model.withInk(items(), () => true).map((r) => ({ ...r, ...marks(r.obj) }));
+  const has = (r, name) => r.labels.some((l) => key(l) === key(name));
+  const known = (kind, list) => Meta.names(kind, list.flatMap((r) => (kind === 'label' ? r.labels : r.cat ? [r.cat] : [])));
 
-  // Earlier versions kept custom column values on the objects. Copy them into rows once; the objects keep them.
-  function adopt() {
-    const old = objects.filter((o) => Object.keys(o.obj.f || {}).length);
-    if (!old.length || items().some((s) => s.sheet || s.row)) return;
-    const found = [...new Set(old.flatMap((o) => Object.keys(o.obj.f)))];
-    cols = ['Name', ...found.filter((c) => c !== 'Name')]; defs = {}; setColumns(cols);
-    old.forEach((o, i) => write({ id: host.uid(), t: 'obj', row: 1, n: i + 1, f: { ...o.obj.f, ...(o.obj.name && { Name: o.obj.name }) }, links: [o.obj.id] }));
-  }
-  function load() { // always the open page
-    const all = items();
-    objects = Model.withInk(all);
-    adopt();
-    const list = ObjectNode.columns(items().find((s) => s.sheet));
-    cols = list.map((c) => c.name); defs = Object.fromEntries(list.map((c) => [c.name, c]));
-    rows = items().filter((s) => s.row).sort((a, b) => a.n - b.n).map((obj) => ({ obj }));
-    draw();
-  }
-  const linked = (r) => objects.filter((o) => r.obj.links?.includes(o.obj.id));
-  const names = (r) => linked(r).map((o) => o.obj.name || 'Unnamed');
-
-  // filters: column -> the values unticked in it (hidden)
-  const active = () => !!search || Object.values(filters).some((set) => set.size);
-  const valuesIn = (o, c) => (c === '#linked' || def(c).type === 'labels' ? Meta.split(get(o, c)) : [get(o, c)]);
-  function visible() {
-    const list = rows.filter((r) => (!search || [...cols.map((c) => get(r.obj, c)), ...names(r)].join(' ').toLowerCase().includes(search))
-      && Object.entries(filters).every(([c, set]) => { const has = valuesIn(r.obj, c); return !set.size || (has.length ? has : ['']).some((v) => !set.has(v)); }));
-    if (sort) list.sort((a, b) => sort[1] * get(a.obj, sort[0]).localeCompare(get(b.obj, sort[0]), undefined, { numeric: true }));
-    return list;
-  }
-  // Updates the count and the page without rebuilding the rows, so typing keeps its place.
-  function apply() {
-    const list = visible(), shown = new Set(list.map((r) => r.obj.id)), marked = new Set(list.flatMap((r) => r.obj.links || []));
-    for (const tr of body.children) if (tr.dataset.id) tr.hidden = !shown.has(tr.dataset.id);
-    count.textContent = active() ? `${list.length} of ${rows.length}` : `${rows.length} row${rows.length === 1 ? '' : 's'}`;
-    if (reset) reset.hidden = !active();
-    let number = 0;
-    for (const tr of body.children) if (tr.dataset.id && !tr.hidden) tr.firstElementChild.textContent = ++number;
-    host.filter(active() ? marked : null); // the page shows what the listed rows link to
-  }
-  // One editor per column type.
-  function cell(r, c) {
-    const col = def(c), value = get(r.obj, c), page = host.pageId();
-    const set = (v) => { if (host.pageId() === page) { save(r, c, v); apply(); } }; // never write into another page
-    if (SINGLE[col.type]) {
-      const kind = col.type === 'labels' ? 'label' : 'category';
-      const values = () => (kind === 'label' ? Meta.split(get(r.obj, c)) : [get(r.obj, c)].filter(Boolean));
-      const field = el('button', { type: 'button', className: 'meta-field', title: `Choose ${c.toLowerCase()}` });
-      const paint = () => field.replaceChildren(...values().map((v) => Meta.chip(v, kind)));
-      field.onclick = () => Meta.pick({ kind, title: c, selected: values(), onChange: (next) => { set(kind === 'label' ? Meta.join(next) : next[0] || ''); paint(); } });
-      paint();
-      return field;
-    }
-    if (col.type === 'checkbox') {
-      const box = el('input', { type: 'checkbox', checked: !!value, ariaLabel: c });
-      box.onchange = () => set(box.checked ? 'Yes' : '');
-      return box;
-    }
-    if (col.type === 'list') {
-      const options = [...new Set([...(col.options || []), value].filter(Boolean))], NEW = '\u0000new';
-      const pick = el('select', { ariaLabel: c }, ...['', ...options].map((v) => el('option', { value: v, textContent: v })), el('option', { value: NEW, textContent: '＋ New option…' }));
-      pick.value = value;
-      pick.onchange = async () => {
-        if (pick.value !== NEW) return set(pick.value);
-        const made = String((await InlineRename(pick, '')) || '').trim();
-        if (made && host.pageId() === page) { defs[c] = { ...col, options: [...new Set([...options, made])] }; setColumns(cols); save(r, c, made); }
-        draw();
-      };
-      return pick;
-    }
-    const input = el('input', { value, ariaLabel: c, type: col.type === 'date' ? 'date' : 'text' });
-    input.dataset.col = c;
-    if (col.type === 'number') input.inputMode = 'decimal';
-    if (col.type === 'text') input.setAttribute('list', 'list-' + cols.indexOf(c));
-    input.onchange = () => {
-      const v = input.value.trim();
-      if (col.type === 'number' && v && !Number.isFinite(Number(v))) { input.value = get(r.obj, c); return; }
-      set(v);
-    };
-    input.onkeydown = (e) => {
-      if (e.key === 'Escape') { input.value = get(r.obj, c); input.blur(); return; }
-      if (col.type === 'date') return;
-      const step = e.key === 'Enter' || e.key === 'ArrowDown' ? (e.shiftKey ? -1 : 1) : e.key === 'ArrowUp' ? -1 : 0;
-      if (!step) return;
-      e.preventDefault();
-      const list = [...body.querySelectorAll(`tr:not([hidden]) input[data-col="${CSS.escape(c)}"]`)];
-      list[list.indexOf(input) + step]?.focus();
-    };
-    // A block copied from Excel or Sheets fills this and the following columns, adding rows as needed.
-    input.onpaste = (e) => {
-      const text = e.clipboardData.getData('text').replace(/\r?\n$/, '');
-      if (!/[\t\n]/.test(text)) return;
-      e.preventDefault();
-      const all = shown().filter((k) => k[0] !== '#'), left = all.indexOf(c), lines = text.split(/\r?\n/);
-      grow(rows.indexOf(r) + lines.length);
-      const list = visible(), top = list.indexOf(r);
-      lines.forEach((line, i) => line.split('\t').forEach((v, j) => { if (list[top + i] && all[left + j]) save(list[top + i], all[left + j], v.trim()); }));
-      draw();
-    };
-    return input;
-  }
-  async function editColumn(c, remove, anchor) {
-    const to = remove ? '' : column((await InlineRename(anchor, c)) || '');
-    if (remove && !(await host.ask(`Delete the column “${c}” and its values on this page?`, null))) return;
-    if (!remove && (!to || to === c || cols.includes(to))) return;
-    const move = (list) => list.flatMap((x) => (x === c ? (to ? [to] : []) : [x]));
-    const old = def(c), values = rows.map((r) => get(r.obj, c));
-    if (remove) {
-      const at = host.pageId(), before = rows.map((r) => r.obj), was = [...cols], kept = view();
-      const saved = { order: [...kept.order], hidden: [...kept.hidden], widths: { ...kept.widths } };
-      Undo.show(`Deleted column “${c}”`, () => {
-        if (host.pageId() !== at) return false; // open that page again, then press Undo
-        defs[c] = old; before.forEach((o) => write(o)); setColumns(was); keep(saved); load();
-        return true;
-      });
-    }
-    if (to) defs[to] = { ...old, name: to };
-    rows.forEach((r, i) => {
-      if (!values[i]) return;
-      r.obj = ObjectNode.write(r.obj, old, '');
-      if (to) r.obj = ObjectNode.write(r.obj, defs[to], values[i]);
-      write(r.obj);
+  // Writes the new values on the object and clears them from its rows, so there is one source.
+  function change(ids, edit) {
+    if (!ids.length) return;
+    const list = all(), touched = new Set(ids), rows = new Set(ids.flatMap(rowsOf));
+    for (const row of rows) for (const id of row.links) touched.add(id);
+    const next = list.filter((r) => touched.has(r.obj.id)).map((r) => {
+      const now = ids.includes(r.obj.id) ? edit(r) : r;
+      return { ...r.obj, cat: now.cat, tags: Meta.join(now.labels) };
     });
-    setColumns(move(cols));
-    delete filters[c]; sort = null;
-    const v = view(), w = { ...v.widths };
-    if (to && w[c]) w[to] = w[c];
-    delete w[c]; keep({ order: move(v.order), hidden: move(v.hidden), widths: w });
+    const cleared = [...rows].filter((r) => r.cat || r.tags);
+    past.push([...next.map((o) => list.find((r) => r.obj.id === o.id).obj), ...cleared]);
+    for (const record of [...next, ...cleared.map((r) => ({ ...r, cat: '', tags: '' }))]) host.put(record);
     draw();
   }
-  // Hides the page's objects that no listed row links to.
-  function only() {
-    const keep = new Set(visible().flatMap((r) => r.obj.links || []));
-    for (const o of objects) host.put({ ...o.obj, hide: keep.has(o.obj.id) ? 0 : 1 });
-    close();
+  const setCat = (cat, ids = [...picked]) => change(ids, (r) => ({ ...r, cat }));
+  function toggleLabel(name, ids = [...picked]) {
+    const every = all().filter((r) => ids.includes(r.obj.id)).every((r) => has(r, name));
+    change(ids, (r) => ({ ...r, labels: every ? r.labels.filter((l) => key(l) !== key(name)) : Meta.join([...r.labels, name]).split('; ') }));
   }
-  function showAll() { for (const o of objects) if (o.obj.hide) host.put({ ...o.obj, hide: 0 }); load(); }
-  function links(r) {
-    const on = linked(r);
-    const b = btn(on.length ? names(r).join(', ') : '＋', () => {
-      if (!objects.length) return host.ask('This page has no objects yet. Circle some ink with the Lasso, then choose Make object.', null);
-      const box = b.getBoundingClientRect();
-      Ctx.show(box.left, box.bottom, [['Link objects'], ...objects.map((o) => [o.obj.name || 'Unnamed', () => {
-        const id = o.obj.id, now = r.obj.links || [];
-        r.obj = { ...r.obj, links: now.includes(id) ? now.filter((x) => x !== id) : [...now, id] }; write(r.obj); draw();
-      }, { on: on.includes(o) }])]);
-    }, 'Link objects on this page', 'meta-field');
-    return b;
-  }
-  // How the table looks (column order, hidden columns, widths) is remembered on this device.
-  const VIEW = 'inknotes.sheetView';
-  let memory;
-  function view() {
-    if (!memory) {
-      let v; try { v = JSON.parse(localStorage.getItem(VIEW)); } catch { /* private mode */ }
-      memory = { order: [], hidden: [], widths: {}, ...v };
-    }
-    return memory;
-  }
-  function keep(change) {
-    memory = { ...view(), ...change };
-    try { localStorage.setItem(VIEW, JSON.stringify(memory)); } catch { /* private mode */ }
-  }
-  // Keys starting with # are built-in columns; column() never lets a user name contain one.
-  const BUILT = { '#ink': 'Ink', '#linked': 'Objects' };
-  const heading = (k) => BUILT[k] || k;
-  function ordered() {
-    const all = ['#linked', '#ink', ...cols], out = view().order.filter((k) => all.includes(k));
-    all.forEach((k, i) => { if (!out.includes(k)) out.splice(i ? out.indexOf(all[i - 1]) + 1 : 0, 0, k); });
-    return out;
-  }
-  const shown = () => ordered().filter((k) => !view().hidden.includes(k));
+  function undo() { for (const record of past.pop() || []) host.put(record); draw(); }
 
-  // The table is always exactly as wide as the screen: Show and Ink keep their size, the rest share what is left.
-  const NARROW = { '#ink': 116 }, WIDE = { '#linked': 200 }, FIRST = 40, LAST = 90, MIN = 48;
-  function fit() {
-    const table = head.parentElement, room = table?.parentElement.clientWidth;
-    if (!room) return;
-    const list = shown(), saved = view().widths, base = list.map((k) => saved[k] || NARROW[k] || WIDE[k] || 160);
-    const fixed = base.reduce((n, w, i) => n + (NARROW[list[i]] ? w : 0), FIRST + LAST), flex = base.reduce((n, w, i) => n + (NARROW[list[i]] ? 0 : w), 0);
-    const k = flex ? Math.max(0, room - fixed) / flex : 0;
-    const px = [FIRST, ...base.map((w, i) => (NARROW[list[i]] ? w : Math.max(saved[list[i]] ? MIN : 130, w * k))), LAST];
-    [...table.querySelector('colgroup').children].forEach((col, i) => { col.style.width = `${px[i]}px`; });
-    table.style.width = `${Math.max(room, px.reduce((a, b) => a + b, 0))}px`;
+  function card(r) {
+    const id = r.obj.id;
+    const node = el('div', { className: 'as-card' + (picked.has(id) ? ' on' : ''), tabIndex: 0, draggable: true, role: 'checkbox', ariaChecked: String(picked.has(id)) },
+      el('div', { className: 'as-ink' }, inkPreview(r.strokes)),
+      el('b', { textContent: r.obj.name || 'Unnamed' }),
+      el('div', { className: 'as-chips' }, r.cat && Meta.chip(r.cat, 'category'), ...r.labels.map((l) => Meta.chip(l))),
+      btn('↗', (e) => { e.stopPropagation(); close(); host.show(id); }, { className: 'as-go', title: 'Show on the page' }));
+    node.onclick = () => { if (!picked.delete(id)) picked.add(id); draw(); };
+    node.onkeydown = (e) => { if ((e.key === ' ' || e.key === 'Enter') && e.target === node) { e.preventDefault(); node.onclick(); } };
+    node.ondragstart = (e) => e.dataTransfer.setData('text/plain', JSON.stringify(picked.has(id) ? [...picked] : [id]));
+    return node;
   }
-  // Dragging the edge between two headings moves width from one to the other.
-  function sizable(th) {
-    const grip = el('i', { className: 'grip', title: 'Drag to resize' });
-    grip.onpointerdown = (e) => {
-      e.preventDefault(); e.stopPropagation(); grip.setPointerCapture(e.pointerId);
-      const list = shown(), ths = [...th.parentElement.children].slice(1, -1), now = ths.map((h) => h.getBoundingClientRect().width);
-      const i = ths.indexOf(th), from = e.clientX, sum = now[i] + now[i + 1];
-      grip.onpointermove = (ev) => {
-        const a = Math.max(MIN, Math.min(sum - MIN, now[i] + ev.clientX - from)), next = [...now];
-        next[i] = a; next[i + 1] = sum - a;
-        keep({ widths: { ...view().widths, ...Object.fromEntries(list.map((k, n) => [k, Math.round(next[n])])) } });
-        fit();
-      };
-      grip.onpointerup = grip.onpointercancel = () => { grip.onpointermove = null; };
-    };
-    th.append(grip);
+  // A category or label in the side rail: click to apply to the selection, or drop objects on it.
+  function target(kind, name, list) {
+    const mine = list.filter((r) => picked.has(r.obj.id)), holds = (r) => (kind === 'label' ? has(r, name) : key(r.cat) === key(name));
+    const hits = mine.filter(holds).length, state = !hits ? '' : hits === mine.length ? ' on' : ' some';
+    const apply = (ids) => (kind === 'label' ? toggleLabel(name, ids) : setCat(name, ids));
+    const node = btn('', () => apply([...picked]), { className: `as-pick${state}` });
+    node.append(Meta.dot(kind, name), el('span', { textContent: name }), el('small', { textContent: list.filter(holds).length || '' }));
+    node.ondragover = (e) => { e.preventDefault(); node.classList.add('over'); };
+    node.ondragleave = () => node.classList.remove('over');
+    node.ondrop = (e) => { e.preventDefault(); apply(JSON.parse(e.dataTransfer.getData('text/plain') || '[]')); };
+    return node;
   }
-  // Drag a heading sideways to move its column.
-  let dragged = false;
-  function movable(th, key) {
-    th.dataset.key = key;
-    th.onpointerdown = (e) => {
-      if (e.button || e.target.className === 'grip') return;
-      let target = null, after = false, ghost = null;
-      // The whole column fades while its name follows the pointer, as dragged notebooks and pages do.
-      const fade = (on) => { for (const tr of [...head.children, ...body.children]) tr.children[th.cellIndex]?.classList.toggle('dragging', on); };
-      const clear = () => head.querySelectorAll('.drop-before, .drop-after').forEach((h) => h.classList.remove('drop-before', 'drop-after'));
-      const start = () => { dragged = true; fade(true); ghost = el('div', { className: 'ghost', textContent: heading(key) }); document.body.append(ghost); };
-      const move = (ev) => {
-        ghost.style.left = `${ev.clientX + 12}px`; ghost.style.top = `${ev.clientY - 18}px`;
-        clear();
-        target = [...head.querySelectorAll('th[data-key]')].find((h) => { const r = h.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX < r.right; });
-        if (!target || target === th) return;
-        const r = target.getBoundingClientRect(); after = ev.clientX > r.left + r.width / 2;
-        target.classList.add(after ? 'drop-after' : 'drop-before');
-      };
-      const up = ({ moved, released }) => {
-        ghost?.remove(); fade(false); clear();
-        setTimeout(() => { dragged = false; });
-        if (!moved || !released || !target || target === th) return;
-        const order = ordered().filter((k) => k !== key);
-        order.splice(order.indexOf(target.dataset.key) + (after ? 1 : 0), 0, key);
-        keep({ order }); draw();
-      };
-      dragGesture(e, { axis: 'x', slop: 8, onStart: start, onMove: move, onEnd: up });
-    };
-  }
-
-  // A heading shows its name, the sort direction, and a chevron that becomes a funnel while filtered.
-  const label = (b, c) => headLabel(b, heading(c), sort?.[0] === c ? sort[1] : 0, !!filters[c]?.size);
-
-  // The drop-down under a heading or the Fields button.
-  const popup = (anchor, key, ...kids) => popover(anchor, `sheet:${key}`, kids);
-  function columnMenu(c, th) {
-    const set = (filters[c] ||= new Set()), tally = new Map();
-    for (const r of rows) { const v = valuesIn(r.obj, c); for (const x of new Set(v.length ? v : [''])) tally.set(x, (tally.get(x) || 0) + 1); }
-    const edit = c === '#linked' ? [] : [el('div', { className: 'xl-edit' },
-      btn('Rename', () => { shut(); editColumn(c, false, th.firstElementChild); }, '', 'xl-item'), btn('Delete column', () => { shut(); editColumn(c, true); }, '', 'xl-item danger'))];
-    columnDrop({ anchor: th, key: `sheet:${c}`, title: heading(c), tally, unticked: set, total: rows.length, extra: edit,
-      empty: rows.length ? 'No matching values' : 'No objects yet', dir: sort?.[0] === c ? sort[1] : 0,
-      sort: (d) => { sort = [c, d]; draw(); },
-      changed: () => { const b = head.querySelector(`th[data-key="${CSS.escape(c)}"] button`); if (b) label(b, c); apply(); } });
-  }
-  function fields(anchor) {
-    const list = el('div', { className: 'xl-list' });
-    const paint = () => list.replaceChildren(...ordered().map((k) => {
-      const row = tick(heading(k), !view().hidden.includes(k), (on) => {
-        const hidden = view().hidden.filter((x) => x !== k);
-        if (!on) { hidden.push(k); delete filters[k]; if (sort?.[0] === k) sort = null; }
-        keep({ hidden }); draw();
-      });
-      return row;
-    }));
-    paint();
-    popup(anchor, '#fields', el('strong', { textContent: 'Fields' }), list,
-      el('footer', {}, btn('Reset layout', () => { keep({ order: [], hidden: [], widths: {} }); paint(); draw(); }, '', 'xl-clear'), btn('Done', shut, '', 'xl-done')));
-  }
-  // Tab-separated, so it pastes straight into Excel or Sheets.
-  const safe = (v) => (/^[=+\-@]/.test(v) ? "'" + v : v);
-  const table = () => [[...cols, 'Objects'], ...visible().map((r) => [...cols.map((c) => get(r.obj, c)), names(r).join('; ')])];
-  function copy() { navigator.clipboard.writeText(table().map((l) => l.map((v) => safe(v).replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n')); }
-  // One canvas of everything a row links to.
-  function preview(r) {
-    const strokes = linked(r).flatMap((o) => o.strokes);
-    if (!strokes.length) return el('td');
-    const ink = inkPreview(strokes, () => { const id = linked(r)[0].obj.id; close(); host.show(id); });
-    return el('td', { className: 'c-mid' }, ink);
+  function section(kind, title, list) {
+    return el('div', { className: 'as-set' }, el('h4', { textContent: title }), ...known(kind, list).map((n) => target(kind, n, list)),
+      kind !== 'label' && btn('No category', () => setCat(''), { className: 'as-pick none' }),
+      btn(kind === 'label' ? 'Manage labels…' : 'Manage categories…', () => Meta.manage(kind), { className: 'as-pick none' }));
   }
   function draw() {
-    const all = shown();
-    const titles = el('tr', {}, el('th', { textContent: '#', className: 'c-num' }), ...all.map((c, i) => {
-      const th = el('th', {});
-      if (c === '#ink') th.append(el('span', { textContent: BUILT[c] }));
-      else th.append(label(btn('', () => { if (!dragged) columnMenu(c, th); }, 'Sort and filter; drag to move', 'col'), c));
-      movable(th, c);
-      if (i < all.length - 1) sizable(th);
-      return th;
-    }), el('th', { className: 'c-del' }));
-    head.replaceChildren(titles);
-    head.parentElement.querySelector('colgroup').replaceChildren(...Array.from({ length: all.length + 2 }, () => el('col')));
-    lists.replaceChildren(...cols.map((c, i) => el('datalist', { id: 'list-' + i }, ...[...new Set(rows.map((r) => get(r.obj, c)).filter(Boolean))].map((value) => el('option', { value })))));
-    const line = (r, at) => {
-      const tr = el('tr', {}, el('td', { className: 'c-num', textContent: at + 1 }),
-        ...all.map((c) => (c === '#ink' ? preview(r) : el('td', {}, c === '#linked' ? links(r) : cell(r, c)))),
-        el('td', { className: 'c-del' }, btn('Remove', () => { host.remove(r.obj.id); rows = rows.filter((x) => x !== r); seen = signature(); draw(); }, 'Delete this row; linked objects stay')));
-      tr.dataset.id = r.obj.id;
-      tr.classList.toggle('picked', picked.has(r.obj.id));
-      tr.firstElementChild.title = 'Pick this row';
-      tr.firstElementChild.onclick = () => { if (!picked.delete(r.obj.id)) picked.add(r.obj.id); tr.classList.toggle('picked', picked.has(r.obj.id)); };
-      return tr;
+    if (box.hidden) return;
+    const list = all(), ids = new Set(list.map((r) => r.obj.id));
+    for (const id of picked) if (!ids.has(id)) picked.delete(id);
+    const passes = (r) => Object.entries(filters).every(([f, set]) => !set.size || valuesOf(f, r).some((v) => set.has(key(v))));
+    const shown = list.filter((r) => passes(r) && (!search || [r.obj.name, r.cat, ...r.labels].join(' ').toLowerCase().includes(search)))
+      .sort((a, b) => (view.desc ? -1 : 1) * COMPARE[view.sort](a, b));
+    const facet = FACETS[view.group], groups = new Map();
+    for (const r of shown) for (const name of facet ? valuesOf(view.group, r) : ['']) {
+      const k = key(name);
+      if (!groups.has(k)) groups.set(k, { k: `${view.group}:${k}`, name, members: [] });
+      groups.get(k).members.push(r);
+    }
+    const title = (name) => (!name ? el('strong', { textContent: facet ? facet.none : 'All objects' })
+      : facet.kind ? Meta.chip(name, facet.kind) : el('strong', { textContent: name }));
+    const block = ({ k, name, members }) => el('section', {},
+      el('header', {}, btn(shut.has(k) ? '▸' : '▾', () => { if (!shut.delete(k)) shut.add(k); draw(); }, { ariaExpanded: String(!shut.has(k)), ariaLabel: 'Collapse group' }),
+        title(name), el('small', { textContent: members.length }), btn('Select all', () => { for (const r of members) picked.add(r.obj.id); draw(); }, { className: 'as-all' })),
+      shut.has(k) ? null : el('div', { className: view.list ? 'as-grid list' : 'as-grid' }, ...members.map(card)));
+    const active = Object.values(filters).reduce((n, set) => n + set.size, 0);
+    const chips = filtering && el('div', { className: 'as-filters' }, ...Object.entries(FACETS).map(([f, { title: label, none }]) => {
+      const values = new Map(list.flatMap((r) => valuesOf(f, r)).map((v) => [key(v), v]));
+      return el('div', {}, el('b', { textContent: label }), ...[...values].sort((a, b) => a[1].localeCompare(b[1])).map(([k, v]) =>
+        btn(`${v || none} ${list.filter((r) => valuesOf(f, r).some((x) => key(x) === k)).length}`, () => { if (!filters[f].delete(k)) filters[f].add(k); draw(); },
+          { className: filters[f].has(k) ? 'on' : '', ariaPressed: String(filters[f].has(k)) })));
+    }));
+    const empty = !list.length ? 'No objects yet. Lasso some ink on the page and choose Make object.' : 'Nothing matches. Clear the filters or the search.';
+    const scroll = main.scrollTop;
+    main.replaceChildren(...[chips].filter(Boolean), ...(shown.length
+      ? [...groups.values()].sort((a, b) => !!a.name - !!b.name || a.name.localeCompare(b.name)).map(block)
+      : [el('p', { className: 'as-empty', textContent: empty })]));
+    main.scrollTop = scroll;
+    const at = rail.scrollTop;
+    rail.replaceChildren(el('div', { className: 'as-sel' }, el('b', { textContent: picked.size ? `${picked.size} selected` : 'Select objects, then pick' }),
+      picked.size ? btn('Clear', () => { picked.clear(); draw(); }) : null), section('category', 'Category', list), section('label', 'Labels', list));
+    rail.scrollTop = at;
+    const done = list.filter((r) => r.cat).length;
+    const set = (patch) => { Object.assign(view, patch); keepView(); draw(); };
+    const choose = (label, options, value, run) => {
+      const e = el('select', { onchange: () => run(e.value) }, ...options.map(([v, t]) => el('option', { value: v, textContent: t })));
+      e.value = value;
+      return el('label', {}, `${label} `, e);
     };
-    const order = sort ? visible() : [];
-    const more = el('tr', { className: 'blank' }, el('td', { colSpan: all.length + 2 }, btn('＋ Add row', addRow, '', 'add-row')));
-    body.replaceChildren(...[...order, ...rows.filter((r) => !order.includes(r))].map(line), more);
-    fit();
-    apply();
+    tools.querySelector('.as-state').replaceChildren(...[
+      btn(active ? `Filter (${active})` : 'Filter', () => { filtering = !filtering; draw(); }, { className: filtering || active ? 'on' : '' }),
+      active || search ? btn('Clear', () => { for (const f of Object.values(filters)) f.clear(); search = tools.querySelector('input').value = ''; draw(); }) : null,
+      choose('Group', [...Object.entries(FACETS).map(([v, f]) => [v, f.title]), ['none', 'None']], view.group, (v) => set({ group: v })),
+      choose('Sort', Object.entries(SORTS), view.sort, (v) => set({ sort: v })),
+      btn(view.desc ? '↓' : '↑', () => set({ desc: !view.desc }), { title: view.desc ? 'Descending' : 'Ascending' }),
+      btn(view.list ? 'Grid view' : 'List view', () => set({ list: !view.list })),
+      btn('Select all shown', () => { for (const r of shown) picked.add(r.obj.id); draw(); }),
+      el('small', { textContent: `${shown.length} of ${list.length} shown, ${done} categorised` }), btn('Undo', undo, { disabled: !past.length })].filter(Boolean));
+    seen = signature();
   }
-
-  // ---- actions on the picked rows (all listed rows when none is picked) ----
-  function targets() {
-    const list = visible(), chosen = list.filter((r) => picked.has(r.obj.id));
-    return chosen.length ? chosen : list;
-  }
-  const targetObjects = () => [...new Set(targets().flatMap(linked))];
-  function setHidden(hide) {
-    for (const o of targetObjects()) host.put({ ...o.obj, hide });
-    load();
-  }
-  // Moves the picked rows one place. A column sort becomes the saved order first.
-  function reorder(step) {
-    if (!rows.some((r) => picked.has(r.obj.id))) return host.ask('Click row numbers to pick the rows to move.', null);
-    const list = sort ? visible() : [...rows];
-    if (sort) { list.push(...rows.filter((r) => !list.includes(r))); sort = null; }
-    const shownIds = new Set(visible().map((r) => r.obj.id));
-    const at = list.map((r, i) => (shownIds.has(r.obj.id) ? i : -1)).filter((i) => i >= 0), view = at.map((i) => list[i]);
-    const indexes = view.map((_, i) => i);
-    if (step > 0) indexes.reverse();
-    for (const i of indexes) {
-      const j = i + step;
-      if (picked.has(view[i].obj.id) && view[j] && !picked.has(view[j].obj.id)) [view[i], view[j]] = [view[j], view[i]];
-    }
-    at.forEach((i, k) => { list[i] = view[k]; });
-    list.forEach((r, i) => { if (r.obj.n !== i + 1) { r.obj = { ...r.obj, n: i + 1 }; write(r.obj); } });
-    rows = list; draw();
-  }
-  const quote = (v) => `"${safe(v).replace(/"/g, '""')}"`;
-  function exportCsv() {
-    host.deliver(new Blob(['\ufeff' + table().map((l) => l.map(quote).join(',')).join('\r\n')], { type: 'text/csv' }), 'InkNotes-sheet.csv');
-  }
-  function parse(text) {
-    const out = [[]]; let v = '', quoted = false;
-    text = text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').replace(/\n$/, '');
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i];
-      if (quoted) { if (ch !== '"') v += ch; else if (text[i + 1] === '"') { v += ch; i++; } else quoted = false; }
-      else if (ch === '"') quoted = true;
-      else if (ch === ',' || ch === '\n') { out[out.length - 1].push(v); v = ''; if (ch === '\n') out.push([]); }
-      else v += ch;
-    }
-    out[out.length - 1].push(v);
-    return out;
-  }
-  // Adds the file's lines as new rows; "Linked" matches this page's objects by name.
-  async function importCsv(file) {
-    const [heads, ...lines] = parse(await file.text());
-    const keys = heads.map((n) => (/^(objects|linked( objects)?)$/i.test(n.trim()) ? '#linked' : addColumn(n)));
-    for (const line of lines.filter((l) => l.some((v) => v.trim()))) {
-      grow(rows.length + 1);
-      const r = rows[rows.length - 1];
-      keys.forEach((c, i) => {
-        const v = (line[i] || '').trim(); if (!c || !v) return;
-        if (c !== '#linked') return save(r, c, v);
-        const wanted = v.split(';').map((n) => n.trim());
-        r.obj = { ...r.obj, links: objects.filter((o) => wanted.includes(o.obj.name)).map((o) => o.obj.id) }; write(r.obj);
-      });
-    }
+  function sync() { if (!box.hidden && signature() !== seen) reload(); }
+  function reload() {
+    if (box.hidden) return;
+    if (pageAt !== host.pageId()) { pageAt = host.pageId(); picked.clear(); past = []; shut.clear(); for (const f of Object.values(filters)) f.clear(); }
     draw();
   }
-
-  // Called on every editor change: reloads only when the page, its sheet or its objects changed.
-  function sync() {
-    if (box.hidden) return;
-    const now = signature();
-    if (now !== seen) { seen = now; load(); }
-  }
+  function open() { box.hidden = false; document.body.classList.add('sheetview'); pageAt = null; reload(); }
   function close() {
     if (box.hidden) return;
-    shut(); picked.clear(); document.activeElement?.blur(); box.hidden = true; document.body.classList.remove('sheetview'); search = ''; filters = {}; host.filter(null); host.closed();
+    picked.clear(); box.hidden = true; document.body.classList.remove('sheetview'); host.filter(null); host.closed();
   }
-  function open() {
-    box.hidden = false;
-    find.value = search; document.body.classList.add('sheetview');
-    load(); seen = signature();
-  }
-  let picker = null; // the hidden CSV file input
-  // Listed under the top bar's import and export button.
-  const transfer = () => [['Copy table (for Excel or Sheets)', copy], ['Import CSV…', () => picker.click()], ['Export CSV', exportCsv]];
   function init(h) {
     host = h;
-    find.oninput = () => { search = find.value.trim().toLowerCase(); apply(); };
-    const file = el('input', { type: 'file', accept: '.csv', hidden: true });
-    picker = file;
-    file.onchange = () => { if (file.files[0]) importCsv(file.files[0]); file.value = ''; };
-    const icon = (name, label, run, text = '', className = '') => el('button', { type: 'button', title: label, ariaLabel: label, className, onclick: run, innerHTML: Icons.svg(name) + text });
-    const seg = (label, ...kids) => { const s = el('div', { className: 'seg' }, ...kids); s.setAttribute('role', 'group'); s.setAttribute('aria-label', label); return s; };
-    const add = icon('add', 'Add a column and choose its type', () => newColumn(add), 'Column');
-    reset = icon('close', 'Clear search and filters', () => { search = find.value = ''; filters = {}; draw(); });
-    reset.hidden = true;
-    const choose = icon('list', 'Show or hide columns', () => fields(choose), 'Fields');
-    const act = (text, title, run) => el('button', { type: 'button', textContent: text, title, ariaLabel: title, onclick: run });
-    document.querySelector('.rrow[data-tab="sheet"]').append(
-      seg('Rows', act('Show', 'Show these objects', () => setHidden(0)), act('Hide', 'Hide these objects', () => setHidden(1)),
-        act('↑', 'Move picked rows up', () => reorder(-1)), act('↓', 'Move picked rows down', () => reorder(1))),
-      seg('Table', icon('plus', 'Add a row', addRow, 'Add row', 'primary'), add, choose),
-      seg('Find', find, count, reset),
-      seg('Show on the page', icon('eyeOnly', 'Show only objects linked to the listed rows', only), icon('eye', 'Show all objects on the page', showAll)));
-    const sheet = el('div', {}, el('table', {}, el('colgroup'), head, body));
-    lists.hidden = true;
-    box.append(sheet, lists, file);
-    new ResizeObserver(fit).observe(sheet);
-    document.getElementById('work').append(box); // over the page only; the bars and sidebar stay usable
-    document.getElementById('stage').addEventListener('pointerdown', () => { if (box.contains(document.activeElement)) document.activeElement.blur(); });
+    const find = el('input', { type: 'search', placeholder: 'Search objects', ariaLabel: 'Search objects', oninput: () => { search = find.value.trim().toLowerCase(); draw(); } });
+    tools.append(find, el('div', { className: 'as-state' }));
+    document.querySelector('.rrow[data-tab="sheet"]').append(tools);
+    box.append(main, rail);
+    document.getElementById('work').append(box);
+    addEventListener('keydown', (e) => {
+      if (box.hidden || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, dialog')) return;
+      const name = /^[1-9]$/.test(e.key) && known('category', all())[e.key - 1];
+      if (name) setCat(name); else if (e.key === 'Escape' && picked.size) { picked.clear(); draw(); }
+    });
   }
-  const reload = () => { if (!box.hidden) load(); };
-  return { init, transfer, open, close, sync, reload, get isOpen() { return !box.hidden; } };
+  return { init, transfer: () => [], open, close, sync, reload, get isOpen() { return !box.hidden; } };
 })();

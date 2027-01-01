@@ -71,20 +71,29 @@ export const Meta = (() => {
 
   function describe(kind, name, note) { const e = ensure(kind, name); if (e) { e.note = note; host.changed(); } }
 
+  // Views that remember names (filters) follow a rename or a delete.
+  const followers = new Set();
+  const onReplace = (fn) => followers.add(fn);
+  // One record on a page (object, sheet row, row, column or zone) with a name swapped. The same record if unaffected.
+  function retag(r, kind, from, swap) {
+    const hit = (v) => split(v).some((n) => key(n) === key(from));
+    const field = kind === 'label' ? 'tags' : 'cat';
+    const change = (o) => (o && (kind === 'label' ? hit(o[field]) : o[field] && key(o[field]) === key(from))
+      ? { ...o, [field]: kind === 'label' ? join(swap(split(o[field]))) : swap([o[field]])[0] || '' } : o);
+    if (r.t !== 'obj') return r;
+    const out = change(r), want = change(r.want);
+    return want === r.want ? out : { ...out, want };
+  }
   // Renames or (with an empty `to`) removes a name everywhere. An existing `to` merges the two.
   async function replace(kind, from, to) {
     const source = entry(kind, from), target = to && key(to) !== key(from) ? entry(kind, to) : null, final = target ? target.name : to;
     const swap = (list) => unique(list.flatMap((n) => (key(n) === key(from) ? (final ? [final] : []) : [n])));
     if (kind === 'label') for (const x of containers()) { if (x.labels?.some((n) => key(n) === key(from))) x.labels = swap(x.labels); }
     else for (const x of containers()) if (x.cat && key(x.cat) === key(from)) x.cat = final || '';
-    for (const r of await host.objects()) {
-      const old = kind === 'label' ? split(r.obj.tags) : [r.obj.cat || ''];
-      if (!old.some((n) => key(n) === key(from))) continue;
-      await host.saveObject(r.pageId, kind === 'label' ? { ...r.obj, tags: join(swap(old)) } : { ...r.obj, cat: final });
-    }
+    await host.retag((r) => retag(r, kind, from, swap));
+    for (const fn of followers) fn(kind, key(from), key(final || ''));
     if (source) {
       if (target || !to) {
-        if (kind === 'category') for (const t of host.tree().templates || []) if (t.cat === source.id) t.cat = target ? target.id : '';
         const list = registry(kind); list.splice(list.indexOf(source), 1); host.drop([source.id]);
       } else source.name = to;
     } else if (to && !target) ensure(kind, to);
@@ -108,83 +117,58 @@ export const Meta = (() => {
     document.body.append(d);
     return d;
   }
-  // The picker used everywhere. multi: any number of names; otherwise one or none.
-  function pick({ kind = 'label', title, selected = [], multi = kind === 'label', onChange }) {
-    const d = dialog(), list = el('div', { className: 'meta-list' });
+  // The one way to choose categories and labels, everywhere. It only selects: names are made in their tabs.
+  // multi: any number of names; otherwise one or none. leave() runs before the tab opens.
+  function selector({ kind = 'label', selected = [], multi = kind === 'label', onChange, leave }) {
     let chosen = unique(selected), more = [];
-    const search = el('input', { type: 'search', placeholder: `Find or create a ${WORD[kind][0]}`, maxLength: 60 });
+    const one = WORD[kind][0], many = WORD[kind][1];
+    const search = el('input', { type: 'search', placeholder: `Find a ${one}`, ariaLabel: `Find a ${one}`, maxLength: 60 });
+    const list = el('div', { className: 'ms-list', role: 'group', ariaLabel: many }), count = el('small');
     const has = (n) => chosen.some((c) => key(c) === key(n));
     function choose(name) {
-      chosen = multi ? (has(name) ? chosen.filter((c) => key(c) !== key(name)) : [...chosen, name]) : name ? [name] : [];
+      chosen = !name ? [] : has(name) ? chosen.filter((c) => key(c) !== key(name)) : multi ? [...chosen, name] : [name];
+      draw();
       onChange([...chosen]);
-      if (multi) draw(); else d.close();
     }
-    function create() {
-      const made = ensure(kind, search.value);
-      if (!made) return;
-      search.value = '';
-      if (!multi || !has(made.name)) choose(made.name); else draw();
-    }
-    function row(name) {
+    function option(name) {
       const on = name ? has(name) : !chosen.length;
-      return el('button', { type: 'button', className: 'meta-row' + (on ? ' on' : ''), onclick: () => choose(name) },
-        name ? dot(kind, name) : el('i', { className: 'meta-dot' }), el('span', { textContent: name || 'None' }), el('b', { textContent: on ? '✓' : '' }));
+      const b = el('button', { type: 'button', className: `ms-option${on ? ' on' : ''}`, ariaPressed: String(on), onclick: () => choose(name) },
+        name ? dot(kind, name) : null, el('span', { textContent: name || 'None', dir: 'auto' }));
+      if (name) b.style.setProperty('--c', colour(kind, name));
+      return b;
     }
     function draw() {
-      const q = key(search.value), all = names(kind, [...more, ...chosen]), found = all.filter((n) => key(n).includes(q));
-      list.replaceChildren(...[!multi && !q ? row('') : null, ...found.map(row),
-        q && !all.some((n) => key(n) === q) ? btn(`＋ Create “${search.value.trim()}”`, create, 'meta-row') : null,
-        !all.length && !q ? el('p', { textContent: `No ${WORD[kind][1].toLowerCase()} yet. Type a name to create one.` }) : null].filter(Boolean));
+      const q = key(search.value), all = names(kind, [...more, ...chosen]);
+      search.hidden = all.length < 8;
+      count.textContent = chosen.length ? `${chosen.length} selected` : '';
+      list.replaceChildren(...[!multi && !q && all.length ? option('') : null, ...all.filter((n) => key(n).includes(q)).map(option),
+        !all.length ? el('p', { textContent: `No ${many.toLowerCase()} yet.` }) : null].filter(Boolean));
     }
     search.oninput = draw;
     search.onkeydown = (e) => {
       if (e.key !== 'Enter' || e.isComposing) return;
       e.preventDefault();
       const q = key(search.value), match = names(kind, more).find((n) => key(n) === q);
-      if (match) { search.value = ''; choose(match); } else if (q) create();
+      if (match) { search.value = ''; choose(match); }
     };
-    d.append(el('header', {}, el('h3', { textContent: title || WORD[kind][1] })), search, list,
-      el('footer', {}, btn('Manage…', () => { d.close(); manage(kind); }), btn('Done', () => d.close(), 'primary')));
-    draw(); d.showModal();
-    host.objects().then((all) => { more = inObjects(kind, all); if (d.isConnected) draw(); });
+    const node = el('div', { className: `ms ${kind}` }, el('div', { className: 'ms-head' }, el('b', { textContent: multi ? many : one[0].toUpperCase() + one.slice(1) }), count,
+      el('button', { type: 'button', className: 'ms-manage', textContent: `Edit in ${many} tab ›`, onclick: () => { leave?.(); manage(kind); } })), search, list);
+    draw();
+    host.objects().then((all) => { more = inObjects(kind, all); if (node.isConnected) draw(); });
+    return node;
   }
-
-  async function manage(kind = 'label') {
-    const d = dialog(), list = el('div', { className: 'meta-list' }), tabs = el('nav');
-    let objects = [], painting = '';
-    const add = el('input', { maxLength: 60 });
-    const plural = (n, word) => (n ? `${n} ${word}${n === 1 ? '' : 's'}` : '');
-    function usage(name) {
-      const has = (v) => v.some((n) => key(n) === key(name)), id = entry(kind, name)?.id;
-      return [plural(used(kind).filter((n) => key(n) === key(name)).length, 'note item'),
-        plural(objects.filter((r) => has(inObjects(kind, [r]))).length, 'object'),
-        plural(kind === 'category' && id ? (host.tree().templates || []).filter((t) => t.cat === id).length : 0, 'template')].filter(Boolean).join(', ') || 'Not used';
-    }
-    function draw() {
-      tabs.replaceChildren(...Object.keys(WORD).map((k) => btn(WORD[k][1], () => { kind = k; painting = ''; draw(); }, k === kind ? 'on' : '')));
-      add.placeholder = `New ${WORD[kind][0]}`;
-      const all = names(kind, inObjects(kind, objects));
-      list.replaceChildren(...(all.length ? all.flatMap((name) => [
-        el('div', { className: 'meta-row' },
-          btn('', () => { painting = painting === name ? '' : name; draw(); }, `meta-dot ${kind}`, { title: 'Colour', ariaLabel: `Colour of ${name}` }),
-          el('span', {}, el('span', { textContent: name }), el('small', { textContent: usage(name) })),
-          btn('Rename', async (e) => { await rename(kind, name, e.target.closest('.meta-row').querySelector('span > span')); await load(); }),
-          btn('Delete', async () => { await remove(kind, name); await load(); }, 'danger')),
-        painting === name ? el('div', { className: 'meta-colours' }, ...COLOURS.map((c) => {
-          const b = btn('', () => { paint(kind, name, c); painting = ''; draw(); }, c === colour(kind, name) ? 'on' : '', { title: c });
-          b.style.background = c; return b;
-        })) : null
-      ].filter(Boolean)) : [el('p', { textContent: `No ${WORD[kind][1].toLowerCase()} yet.` })]));
-      all.length && list.querySelectorAll('.meta-row > button.meta-dot').forEach((b, i) => { b.style.setProperty('--c', colour(kind, all[i])); });
-    }
-    async function load() { objects = await host.objects(); if (d.isConnected) draw(); }
-    const create = () => { if (ensure(kind, add.value)) { add.value = ''; draw(); } };
-    add.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); create(); } };
-    d.append(el('header', {}, el('h3', { textContent: 'Labels and categories' })), tabs, el('div', { className: 'meta-add' }, add, btn('Add', create, 'primary')), list,
-      el('footer', {}, btn('Done', () => d.close(), 'primary')));
-    draw(); d.showModal();
-    await load();
+  function pick({ kind = 'label', title, selected, multi = kind === 'label', onChange }) {
+    const d = dialog(), done = () => d.close();
+    d.append(el('header', {}, el('h3', { textContent: title || WORD[kind][1] })),
+      selector({ kind, selected, multi, leave: done, onChange: (v) => { onChange(v); if (!multi) done(); } }),
+      el('footer', {}, btn('Done', done, 'primary')));
+    d.showModal();
   }
+  // The names among `list` that exist, in their own spelling. Imports may only choose these.
+  const known = (kind, list) => { const all = names(kind); return unique(list).map((n) => all.find((x) => key(x) === key(n))).filter(Boolean); };
 
-  return { init: (h) => { host = h; }, split, join, names, ensure, entry, colour, chip, marks, marksOf, dot, pick, manage, rename, remove, replace, paint, describe, COLOURS };
+  // Creating, renaming and deleting happen only in the Categories and Labels tabs.
+  const manage = (kind = 'label') => host.openManager(kind);
+
+  return { init: (h) => { host = h; }, split, join, names, ensure, entry, colour, chip, marks, marksOf, dot, pick, selector, known, onReplace, manage, rename, remove, replace, paint, describe, COLOURS };
 })();

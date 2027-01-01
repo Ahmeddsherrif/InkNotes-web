@@ -1,10 +1,12 @@
 // The left sidebar, lent to another view. While a mode is on, its own rows fill the notebooks, sections and
 // pages columns, an Objects column follows them, and a bar under the header says where you are.
-// Trash (trash.js) and Labels / Categories (manager.js) use it. Everything they share is here; a mode gives only
-// what differs: { name, view, exit, escape }. view() returns { title, books, sections, pages, objects, banner }.
+// Trash (trash.js), Templates (template-view.js) and Labels / Categories (manager.js) use it. Everything they share is here; a mode gives only
+// what differs: { name, view, exit, escape, reader }. A reader mode borrows the canvas to show pages read-only
+// (reader.js); reader is the badge on them (readonly.js). The page opened after leaving unlocks the canvas. view() returns { title, books, sections, pages, objects, banner }.
 import { Icons } from './icons.js';
 import { treeRow } from './tree.js';
 import { inkPreview } from './preview.js';
+import { PageLock } from './readonly.js';
 export const SideMode = (() => {
   const $ = (id) => document.getElementById(id);
   let mode = null, parts = null;
@@ -39,6 +41,8 @@ export const SideMode = (() => {
     const fresh = !mode;
     mode = next;
     document.body.classList.add('sidemode', mode.name);
+    document.body.classList.toggle('reading', !!mode.reader);
+    if (mode.reader) PageLock.set(mode.reader); // before anything can touch what is on the canvas
     $('sideBar').hidden = false;
     build();
     // starts as the notes' Objects column was: collapsed stays collapsed
@@ -48,7 +52,7 @@ export const SideMode = (() => {
   function leave() {
     if (!mode) return;
     const was = mode; mode = null;
-    document.body.classList.remove('sidemode', was.name);
+    document.body.classList.remove('sidemode', 'reading', was.name);
     $('sideBar').hidden = true; $('sideBar').replaceChildren(); parts?.list.replaceChildren();
     was.exit?.();
   }
@@ -107,6 +111,7 @@ export const SideMode = (() => {
     // the chosen one, or else the fallback, or else the first
     choose: (list, id, fallback) => list.find((x) => x.id === id) || (fallback && list.find(fallback)) || list[0],
     is: (name) => mode?.name === name,
-    get on() { return !!mode; }
+    get on() { return !!mode; },
+    get reading() { return mode?.reader || ''; }
   };
 })();

@@ -42,19 +42,12 @@ export const OneNote = (() => {
   // Brings those back. What is already set here wins over what the page carried.
   function restore(page, data) {
     if (!data) return;
-    const labels = [].concat(data.labels || []).filter(Boolean);
+    // Only categories and labels that already exist are put back: they are made in their own tabs.
+    const labels = Meta.known('label', [].concat(data.labels || []));
     if (labels.length) page.labels = Meta.split([...(page.labels || []), ...labels].join('\n'));
     if (data.pin) page.pin = 1;
-    if (data.cat && !page.cat) page.cat = String(data.cat);
-    for (const kind of ['label', 'category']) {
-      for (const one of [].concat(data.registry?.[kind] || [])) {
-        if (!one?.name) continue;
-        const have = Meta.ensure(kind, one.name);
-        if (!have) continue;
-        if (one.color && !have.color) have.color = one.color;
-        if (one.note && !have.note) have.note = one.note;
-      }
-    }
+    const cat = data.cat && Meta.known('category', [String(data.cat)])[0];
+    if (cat && !page.cat) page.cat = cat;
   }
   const exportNotes = (scope, toFile, ids) => guard(async () => {
     await host.flush();

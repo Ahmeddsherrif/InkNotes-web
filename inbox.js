@@ -19,10 +19,16 @@ export const Inbox = (() => {
       ['gtd-reference', 'Reference', '#8e95a7', [['gtd-reference-list', 'General reference'], ['gtd-checklists', 'Checklists']]],
       ['gtd-archive', 'Done', '#e0699f', [['gtd-done-list', 'Done'], ['gtd-trash-list', 'Trash']]]]]
   ];
-  const FIXED = new Set([BOOK, SECTION, GTD, ...LISTS.flatMap(([g, , secs]) => [g, ...secs.flatMap(([s, , , pages]) => [s, ...pages.map((p) => p[0])])])]);
+  // The Templates notebook is permanent as well, and otherwise an ordinary notebook: its pages are the templates.
+  const TEMPLATES = 'tpl-book', TEMPLATES_FIRST = 'tpl-general';
+  // Its built-in section holds the Blank template, whose content can never change.
+  const BLANK = 'tpl-blank', BASICS = ['tpl-basics', 'Basics', '#a071e8', [[BLANK, 'Blank']]];
+  const READONLY = new Set([BLANK]);
+  const frozen = (id) => READONLY.has(id);
+  const FIXED = new Set([BOOK, SECTION, GTD, TEMPLATES, BASICS[0], BLANK, ...LISTS.flatMap(([g, , secs]) => [g, ...secs.flatMap(([s, , , pages]) => [s, ...pages.map((p) => p[0])])])]);
   // `special` on a notebook, group, section or page marks it as built in: it cannot be renamed, moved,
   // closed or deleted, and the lists show it apart from the person's own. A notebook's also sets its look.
-  const LOOKS = { [BOOK]: { icon: 'inbox', colour: '#ffb340' }, [GTD]: { icon: 'table', colour: '#3fb37f' } };
+  const LOOKS = { [BOOK]: { icon: 'inbox', colour: '#ffb340' }, [GTD]: { icon: 'table', colour: '#3fb37f' }, [TEMPLATES]: { icon: 'page', colour: '#a071e8' } };
   let marked = FIXED;
   const locked = (id) => marked.has(id);
   const collect = (list, into = []) => {
@@ -49,6 +55,14 @@ export const Inbox = (() => {
   }
   // The fixed entries first and in their order; whatever the person added stays after them.
   const ordered = (fixed, list) => [...fixed, ...(list || []).filter((x) => !fixed.includes(x))];
+  // A built-in section with its built-in pages first; whatever the person adds to it stays after them.
+  function builtIn(take, [sid, name, color, pages], place = {}) {
+    const sec = take(sid) || { id: sid, color, template: 'blank', pages: [] };
+    Object.assign(sec, { name, ...place, trash: 0, special: true });
+    const fixed = pages.map(([pid, title]) => Object.assign(take(pid, sec.pages) || { id: pid, created: Date.now() }, { title, trash: 0, special: true }));
+    sec.pages = ordered(fixed, sec.pages);
+    return sec;
+  }
   function ensureGtd(tree) {
     const book = pull(tree, GTD) || { id: GTD, open: true, sections: [] };
     Object.assign(book, { name: 'GTD System', open: book.open ?? true, trash: 0, special: LOOKS[GTD] });
@@ -58,13 +72,7 @@ export const Inbox = (() => {
       const group = take(gid) || { id: gid };
       Object.assign(group, { name: gname, special: true }); if (group.group) group.group = '';
       groups.push(group);
-      for (const [sid, name, color, pages] of list) {
-        const sec = take(sid) || { id: sid, color, template: 'blank', pages: [] };
-        Object.assign(sec, { name, group: gid, special: true });
-        const fixed = pages.map(([pid, title]) => Object.assign(take(pid, sec.pages) || { id: pid, created: Date.now() }, { title, special: true }));
-        sec.pages = ordered(fixed, sec.pages);
-        sections.push(sec);
-      }
+      for (const entry of list) sections.push(builtIn(take, entry, { group: gid }));
     }
     // Project planning pages used to have a section of their own.
     const support = take('gtd-support');
@@ -73,6 +81,34 @@ export const Inbox = (() => {
     book.sections = ordered(sections, book.sections);
     tree.notebooks.splice(1, 0, book);
     if (tree.shut) delete tree.shut[GTD];
+  }
+
+  function ensureTemplates(tree) {
+    let book = pull(tree, TEMPLATES);
+    // The first section is made once, with the notebook. After that the sections are the person's own.
+    book ||= { id: TEMPLATES, open: true, sections: [{ id: TEMPLATES_FIRST, name: 'General', color: '#a071e8', template: 'blank', pages: [] }] };
+    Object.assign(book, { name: 'Templates', open: book.open ?? true, trash: 0, special: LOOKS[TEMPLATES] });
+    const basics = builtIn((id, ...more) => pull(tree, id, book.sections, ...more), BASICS, { group: '' });
+    book.sections = ordered([basics], book.sections);
+    tree.notebooks.splice(2, 0, book);
+    if (tree.shut) delete tree.shut[TEMPLATES];
+    adopt(tree, book);
+  }
+  // Templates from the earlier library become pages here. They keep their ids, so their ink and every section default stay.
+  function adopt(tree, book) {
+    const old = (tree.templates || []).filter((t) => t.created); // the very first format is converted by library.js
+    if (!old.length) return;
+    const has = (list, id) => (list || []).some((x) => x.id === id || ['sections', 'pages'].some((k) => has(x[k], id)));
+    for (const t of old) {
+      if (has(tree.notebooks, t.id) || has((tree.bin || []).map((e) => e.item), t.id)) continue;
+      const cat = (tree.tcats || []).find((c) => c.id === t.cat);
+      const sid = cat ? `tpl-cat-${cat.id}` : TEMPLATES_FIRST;
+      let sec = book.sections.find((s) => s.id === sid);
+      if (!sec) book.sections.push(sec = pull(tree, sid) || { id: sid, name: cat?.name || 'General', color: '#a071e8', template: 'blank', pages: [] });
+      sec.pages.push({ id: t.id, title: t.name, created: t.created, ...(t.fav && { pin: 1 }), ...(cat && { cat: cat.name }) });
+    }
+    tree.templates = tree.templates.filter((t) => !t.created);
+    tree.adopted = true; // library.js saves and syncs the change
   }
 
   // Creates, restores or puts back whatever is missing. Safe to call after any change to the tree.
@@ -101,6 +137,7 @@ export const Inbox = (() => {
     tree.notebooks = [book, ...tree.notebooks.filter((n) => n !== book)];
     if (tree.shut) delete tree.shut[BOOK];
     ensureGtd(tree);
+    ensureTemplates(tree);
     // Older automatic names get their week day.
     const rename = (node) => {
       if (!node) return;
@@ -181,5 +218,5 @@ export const Inbox = (() => {
     const day = title.slice(0, 8), n = title.split(' - ')[1];
     if (tree.daily?.day === day && tree.daily.next === Number(n) + 1) tree.daily.next = Number(n);
   }
-  return { arrange, shortcut, release, BOOK, SECTION, GTD, LISTS, CONTEXTS, contextPage, locked, ensure, isAuto, nextTitle, below, without };
+  return { arrange, shortcut, release, BOOK, SECTION, GTD, TEMPLATES, BLANK, frozen, LISTS, CONTEXTS, contextPage, locked, ensure, isAuto, nextTitle, below, without };
 })();

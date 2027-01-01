@@ -22,6 +22,7 @@ export const ObjectNode = (() => {
     ['hidden', 'hide', (v) => !!v, (v) => (v ? 1 : 0)],
     ['gtd', 'gtd', text, text], // the GTD decision, as JSON text
     ['fields', 'f', (v) => ({ ...v }), (v) => Object.fromEntries(Object.entries(v || {}).map(([k, x]) => [k, text(x)]))],
+    ['placeholder', 'place', text, text], // the template placeholder it belongs to
     ['created', 'created', (v) => v || 0, (v) => Number(v) || Date.now()]
   ];
   const styles = (kind, names) => Object.fromEntries(names.filter(Boolean).map((n) => [n, Meta.colour(kind, n)]));
@@ -46,18 +47,21 @@ export const ObjectNode = (() => {
     : s.t === 'text' && typeof s.s === 'string' && num(s.x) && num(s.y) && num(s.size));
 
   // Returns the records to add to (or update on) a page holding `items`. Everything gets a new id.
-  function unpack(data, items, uid) {
+  function unpack(data, items, uid, external) { // external: a file, which may only use names that exist
     const nodes = data?.format === 'inknotes.objects' ? data.objects : data?.format === 'inknotes.object' ? [data] : null;
     if (!Array.isArray(nodes)) throw new Error('This is not an Ink Notes object file.');
     const ids = new Map(nodes.map((n) => [n.id, uid()])), out = [], rows = new Map();
     const sheet = items.find((s) => s.sheet), cols = columns(sheet);
     let added = false, last = Math.max(0, ...items.filter((s) => s.row).map((s) => s.n));
+    const allowed = (type, v) => (!external || !SINGLE[type] ? v : type === 'category' ? Meta.known('category', [v])[0] || '' : Meta.join(Meta.known('label', Meta.split(v))));
     const mapped = (list) => (Array.isArray(list) ? list : []).map((id) => ids.get(id)).filter(Boolean);
     for (const node of nodes) {
       const ink = (node.ink || []).filter(validInk);
       if (!ink.length) continue;
       const id = ids.get(node.id);
       out.push({ id, t: 'obj', ...Object.fromEntries(PROPS.map(([name, key, , from]) => [key, from(node[name])])), links: mapped(node.links) });
+      const made = out[out.length - 1];
+      made.cat = allowed('category', made.cat); made.tags = allowed('labels', made.tags);
       for (const s of ink) { const { box, ...stroke } = s; out.push({ ...stroke, id: uid(), o: id }); }
       for (const r of node.sheet?.rows || []) {
         if (rows.has(r.id)) continue;
@@ -66,14 +70,10 @@ export const ObjectNode = (() => {
           if (!TYPES[c.type] || !c.name || /^(objects|__proto__)$/i.test(c.name)) continue;
           let col = cols.find((x) => x.name.toLowerCase() === String(c.name).toLowerCase()) || (SINGLE[c.type] && cols.find((x) => x.type === c.type));
           if (!col) { cols.push(col = { name: String(c.name), type: c.type, ...(c.options && { options: c.options.map(text) }) }); added = true; }
-          const v = text(r.values?.[c.name]);
+          const v = allowed(c.type, text(r.values?.[c.name]));
           if (v) row = write(row, col, v);
         }
         rows.set(r.id, row);
-      }
-      for (const kind of ['category', 'label']) for (const [name, colour] of Object.entries(node.styles?.[kind] || {})) {
-        const entry = Meta.ensure(kind, name);
-        if (entry && !entry.color && /^#[0-9a-f]{6}$/i.test(colour)) entry.color = colour;
       }
     }
     if (rows.size && (!sheet || added)) out.push(sheet ? { ...sheet, cols } : { id: uid(), t: 'obj', sheet: 1, cols });

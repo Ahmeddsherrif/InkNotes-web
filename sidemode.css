@@ -9,6 +9,10 @@
 #sideBar button svg { flex: none; width: 16px; height: 16px; }
 #sideBar button.side-main { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 
+#sideBar input[type=search] { flex: 0 1 200px; min-width: 110px; height: 36px; padding: 0 14px; border-radius: 18px; font-size: 13px; }
+#sideBar button:disabled { opacity: .45; }
+#sideBar button[aria-pressed=true]:not(.side-main) { color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+
 body.sidemode :is(#library, #recentBtn, #labelBar, #bookDots, #objToggle, #pageCount) { display: none !important; }
 body:not(.sidemode) :is(#sideObjs, #sideObjToggle) { display: none; }
 /* every mode: the header's tabs and tools are put away, and the banner takes the ribbon's place */

@@ -26,7 +26,7 @@ export function createActions({ host, objects, picked, listed, refresh }) {
     try {
       const data = JSON.parse(await file.text());
       if (!host.page() || host.pageId() !== page) return;
-      host.add(ObjectNode.unpack(data, host.page().items, host.uid));
+      host.add(ObjectNode.unpack(data, host.page().items, host.uid, true));
       refresh(true);
     } catch (err) { Log.fail('Object import failed', err, 'objects'); host.ask(`Could not import: ${err.message}`, null); }
   }

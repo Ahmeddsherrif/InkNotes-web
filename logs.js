@@ -415,7 +415,7 @@ window.Settings={
   host:null,   // set by app.js: {get(), set(values), connect(), syncPanel(), status()}
   open(tab='conn'){
     const d=$('#cfgDlg'),v=this.host.get();
-    $('#o_light').checked=v.light;$('#o_finger').checked=v.finger;$('#log_retention').value=String(Log.retention);
+    $('#o_light').checked=v.light;$('#log_retention').value=String(Log.retention);
     $('#o_pen').checked=v.pen.on;$('#o_strength').value=v.pen.strength;$('#o_feel').value=v.pen.feel;penLabels();penWipe();
     $('#o_key').value=v.key;
     Account.paint();
@@ -426,9 +426,8 @@ window.Settings={
 $('#dx').onclick=()=>$('#cfgDlg').close();
 $('#ds').onclick=async()=>{
   let conn;try{conn=await Account.save()}catch(e){sdTab('conn');return toast(e.message)}
-  const v=Settings.host.get(),next={light:$('#o_light').checked,finger:$('#o_finger').checked,pen:penValues(),key:$('#o_key').value},days=Number($('#log_retention').value),changed=[];
+  const v=Settings.host.get(),next={light:$('#o_light').checked,pen:penValues(),key:$('#o_key').value},days=Number($('#log_retention').value),changed=[];
   if(next.light!==v.light)changed.push('appearance');
-  if(next.finger!==v.finger)changed.push('draw with a finger');
   if(next.key!==v.key)changed.push('quick capture shortcut');
   if(JSON.stringify(next.pen)!==JSON.stringify(v.pen))changed.push('pen pressure');
   if(days!==Log.retention){changed.push('log retention');Log.setRetention(days)}

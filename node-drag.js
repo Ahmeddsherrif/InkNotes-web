@@ -1,6 +1,7 @@
 // Dragging nodes around the sidebar. Any element with data-kind and data-id can be attached; what a drop
 // does is decided by the node under the pointer (nodes.js), never here.
 import { dragGesture } from './drag.js';
+import { dragCard } from './drag-card.js';
 
 export function createNodeDrag(host) {
   const ROW = '#nav .item, #nav .obj';
@@ -11,7 +12,6 @@ export function createNodeDrag(host) {
     ['#tabs', () => host.current('book'), (kind) => kind !== 'book'],
     ['#pageList', () => host.current('section'), (kind) => kind === 'page' || kind === 'object']
   ];
-  const calm = matchMedia('(prefers-reduced-motion: reduce)');
   let busy = false;
 
   // The click that follows a drop or long press must not select or close anything.
@@ -21,20 +21,9 @@ export function createNodeDrag(host) {
     addEventListener('click', stop, true); setTimeout(off, ms);
   }
 
-  function ghostOf(el, count) {
-    const ghost = document.createElement('div'), label = document.createElement('span');
-    ghost.className = `ghost${count > 1 ? ' stack' : ''}`;
-    const picture = el.querySelector('canvas');
-    if (picture) ghost.append(Object.assign(document.createElement('img'), { src: picture.toDataURL(), alt: '', className: 'ink' }));
-    label.textContent = el.querySelector('span').firstChild.textContent; ghost.append(label);
-    if (count > 1) ghost.append(Object.assign(document.createElement('sup'), { textContent: count }));
-    document.body.append(ghost);
-    return ghost;
-  }
-
   function press(el, down) {
     const { kind, id } = el.dataset, sx = down.clientX, sy = down.clientY;
-    let ids = [id], x = sx, y = sy, gx = sx, gy = sy, plan = null, ghost = null, hover = null, wait = 0, home = null, frame = 0, over = null;
+    let ids = [id], x = sx, y = sy, plan = null, ghost = null, hover = null, wait = 0, home = null, over = null;
 
     // Resting on a notebook, group or section opens it, so a drag can go all the way down.
     const spring = (row) => {
@@ -64,24 +53,10 @@ export function createNodeDrag(host) {
         return;
       }
     }
-    // One frame: the card eases after the pointer, lists scroll near their edges.
-    function step() {
-      if (!ghost) return;
-      const ease = calm.matches ? 1 : 0.32;
-      gx += (x - gx) * ease; gy += (y - gy) * ease;
-      const tilt = calm.matches ? 0 : Math.max(-4, Math.min(4, (x - gx) / 12));
-      ghost.style.transform = `translate3d(${gx + 12}px, ${gy - 20}px, 0) rotate(${tilt}deg)`;
-      const scroller = document.elementFromPoint(x, y)?.closest('.scroll, #bookList, #tabs, #pageList');
-      let scrolled = false;
-      if (scroller) {
-        const r = scroller.getBoundingClientRect(), edge = 48, before = scroller.scrollTop;
-        if (y < r.top + edge) scroller.scrollTop -= Math.ceil((r.top + edge - y) / 4);
-        else if (y > r.bottom - edge) scroller.scrollTop += Math.ceil((y - r.bottom + edge) / 4);
-        scrolled = before !== scroller.scrollTop;
-      }
+    // Each frame: aim again if the list scrolled or something else is under the pointer.
+    function step(scrolled) {
       const now = document.elementFromPoint(x, y)?.closest(`${ROW}, #trashBtn`);
       if (scrolled || now !== over) { over = now; aim(); mark(); }
-      frame = requestAnimationFrame(step);
     }
 
     dragGesture(down, {
@@ -90,22 +65,17 @@ export function createNodeDrag(host) {
       onStart: () => {
         busy = true; ids = host.lift(kind, id);
         document.body.classList.add('dragging-rows');
-        ghost = ghostOf(el, ids.length);
-        frame = requestAnimationFrame(step);
+        ghost = dragCard({ label: el.querySelector('span').firstChild.textContent, count: ids.length, picture: el.querySelector('canvas'), x: sx, y: sy, scrollers: '.scroll, #bookList, #tabs, #pageList', frame: step });
       },
-      onMove: (e) => { x = e.clientX; y = e.clientY; aim(); mark(); },
+      onMove: (e) => { x = e.clientX; y = e.clientY; ghost.to(x, y); aim(); mark(); },
       onEnd: ({ moved, released, mouse }) => {
-        clearTimeout(wait); cancelAnimationFrame(frame);
+        clearTimeout(wait);
         const card = ghost; ghost = null; clear(); busy = false;
         document.body.classList.remove('dragging-rows');
         el.classList.remove('dragging');
         document.querySelectorAll('.dragging').forEach((n) => { if (n.matches(ROW)) n.classList.remove('dragging'); });
         if (home) host.restore(home);
-        if (card) { // the card settles into its target, or flies back
-          const to = released && plan ? { x, y } : { x: sx, y: sy };
-          if (calm.matches) card.remove();
-          else card.animate([{ transform: card.style.transform, opacity: 1 }, { transform: `translate3d(${to.x}px, ${to.y - 20}px, 0) scale(.6)`, opacity: 0 }], { duration: 200, easing: 'ease-out' }).onfinish = () => card.remove();
-        }
+        card?.drop(released && plan);
         if (moved || (released && !mouse)) swallowClick(moved ? 80 : 400);
         if (released && moved && plan) host.glide(plan.run);
         if (home) host.reselect();

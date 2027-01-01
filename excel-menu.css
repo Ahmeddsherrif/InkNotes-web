@@ -1,0 +1,95 @@
+/* The one Excel-style drop-down (excel-menu.js): list menus and table column menus share all of it. */
+.xl-pop { position: fixed; z-index: 900; box-sizing: border-box; width: 272px; max-width: calc(100vw - 16px); overflow: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px #0007, 0 2px 6px #0004; font: 13px/1.35 "Segoe UI", -apple-system, sans-serif; animation: xl-in .12s ease-out; }
+.xl-pop > * { flex: none; }
+@keyframes xl-in { from { opacity: 0; transform: translateY(-4px); } }
+.xl-pop strong { padding: 4px 8px; font-size: 14px; }
+.xl-pop h4 { margin: 0; padding: 8px 8px 3px; border-top: 1px solid var(--line); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--dim); }
+.xl-pop section { display: flex; flex-direction: column; gap: 3px; }
+.xl-pop .xl-item { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 28px; padding: 3px 8px; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; text-align: start; white-space: nowrap; cursor: pointer; }
+.xl-pop .xl-item:hover:not(:disabled), .xl-pop .xl-row:hover { background: var(--hover); }
+.xl-pop .xl-item.on { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 2px 0 var(--accent); }
+.xl-pop .xl-item:disabled { opacity: .38; cursor: default; }
+.xl-pop .xl-item.danger:not(:disabled) { color: #ff7b72; }
+.xl-pop .glyph { display: inline-flex; flex: none; width: 15px; height: 15px; }
+.xl-pop .glyph svg { width: 100%; height: 100%; }
+.xl-pop input[type=search] { box-sizing: border-box; width: 100%; height: 30px; margin: 2px 0; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+.xl-pop input[type=search]:focus { outline: 0; border-color: var(--accent); }
+.xl-pop .xl-list { min-height: 62px; max-height: 176px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.xl-pop .xl-list p { margin: 0; padding: 10px; color: var(--dim); }
+.xl-pop .xl-row { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 8px; cursor: pointer; }
+.xl-pop .xl-row input { margin: 0; accent-color: var(--accent); }
+.xl-pop .xl-row span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.xl-pop .xl-row small { color: var(--dim); }
+.xl-pop footer { display: flex; align-items: center; gap: 4px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+.xl-pop footer button { height: 28px; padding: 0 10px; border: 1px solid transparent; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.xl-pop footer button:hover:not(:disabled) { background: var(--hover); }
+.xl-pop footer button:disabled { opacity: .38; }
+.xl-pop footer .xl-done { margin-inline-start: auto; padding: 0 16px; background: var(--accent); color: var(--on-accent, #fff); font-weight: 600; }
+/* The list menu (listbar.js) */
+.xl-pop.lb-menu { width: 292px; }
+.lb-menu header { display: flex; align-items: center; gap: 6px; }
+.lb-menu header small { flex: 1; color: var(--dim); }
+.lb-menu .lb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.lb-menu .lb-column { display: flex; flex-direction: column; }
+.lb-menu .lb-chips, .lb-menu .lb-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); }
+.lb-menu .lb-chip { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 24px; padding: 0 8px; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.lb-menu .lb-chip.on { background: var(--accent); color: var(--on-accent, #fff); }
+@media (pointer: coarse) { .xl-pop .xl-item, .xl-pop .xl-row, .xl-pop .lb-chip { min-height: 36px; } }
+@media (prefers-reduced-motion: reduce) { .xl-pop { animation: none; } }
+
+/* Modern checkboxes and buttons */
+.xl-pop .xl-row input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: none; display: grid; place-content: center; width: 17px; height: 17px; margin: 0; border: 1.5px solid color-mix(in srgb, var(--text) 35%, transparent); border-radius: 5px; background: transparent; cursor: pointer; transition: background .15s, border-color .15s, box-shadow .15s; }
+.xl-pop .xl-row input[type=checkbox]::after { content: ''; width: 4px; height: 8px; margin-top: -2px; border: solid var(--on-accent, #fff); border-width: 0 2px 2px 0; transform: rotate(45deg) scale(0); transition: transform .15s cubic-bezier(.3,1.6,.6,1); }
+.xl-pop .xl-row input[type=checkbox]:hover { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.xl-pop .xl-row input[type=checkbox]:is(:checked, :indeterminate) { background: var(--accent); border-color: var(--accent); }
+.xl-pop .xl-row input[type=checkbox]:checked::after { transform: rotate(45deg) scale(1); }
+.xl-pop .xl-row input[type=checkbox]:indeterminate::after { width: 9px; height: 2px; margin: 0; border: 0; background: var(--on-accent, #fff); transform: none; }
+.xl-pop .xl-row input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.xl-pop .xl-item { border-radius: 8px; transition: background .15s, transform .1s; }
+.xl-pop .xl-item:active:not(:disabled), .xl-pop .lb-chip:active, .xl-pop footer button:active:not(:disabled) { transform: scale(.97); }
+.xl-pop .xl-item.on { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.xl-pop.lb-menu .lb-chips, .xl-pop.lb-menu .lb-tabs { border-radius: 99px; padding: 3px; }
+.xl-pop.lb-menu .lb-chip { border-radius: 99px; transition: background .15s, color .15s, transform .1s; }
+.xl-pop.lb-menu .lb-chip:not(.on):hover { background: var(--hover); }
+.xl-pop.lb-menu .lb-chip.on { box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 45%, transparent); }
+.xl-pop footer button { height: 30px; border-radius: 99px; padding: 0 14px; transition: background .15s, filter .15s, transform .1s; }
+.xl-pop footer .xl-clear { border-color: var(--line); }
+.xl-pop footer .xl-done { box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 45%, transparent); }
+.xl-pop footer .xl-done:hover { background: var(--accent); filter: brightness(1.08); }
+
+/* Panes: one job at a time */
+.xl-pop.lb-menu { width: 312px; gap: 8px; padding: 10px; border-radius: 18px; box-shadow: 0 24px 60px #0008, 0 2px 8px #0004; }
+.lb-menu header strong { font-size: 15px; }
+.lb-menu .lb-panes { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.xl-pop.lb-menu .lb-panes .lb-chip { min-height: 28px; border-radius: 9px; font-weight: 600; }
+.xl-pop.lb-menu .lb-panes .lb-chip.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 4px #0005; }
+.lb-menu .lb-pane { display: flex; flex-direction: column; gap: 8px; min-height: 240px; }
+.lb-menu .lb-pane[hidden] { display: none; }
+.lb-menu .lb-pane > section, .lb-menu .lb-pane > .ms { padding: 8px; border-radius: 12px; background: color-mix(in srgb, var(--text) 4%, transparent); }
+.lb-menu .lb-pane h4 { padding: 2px 4px 4px; border: 0; }
+.lb-menu .lb-pane .xl-list { max-height: 240px; border-radius: 10px; padding: 3px; }
+.lb-menu .xl-row { border-radius: 7px; }
+.xl-row .meta-dot { width: 10px; height: 10px; }
+.xl-row .meta-dot.label { width: auto; }
+
+/* Choosing categories and labels (Meta.selector): the same in every pop-up */
+.ms { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ms-head { display: flex; align-items: center; gap: 8px; }
+.ms-head b { font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--dim); }
+.ms-head small { color: var(--accent); font-size: 11px; }
+.ms-head .ms-manage { margin-inline-start: auto; padding: 2px 6px; border: 0; border-radius: 6px; background: none; color: var(--dim); font: inherit; font-size: 11px; cursor: pointer; }
+.ms-head .ms-manage:hover { color: var(--accent); background: var(--hover); }
+.ms input[type=search] { box-sizing: border-box; width: 100%; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--bg); color: var(--text); font: inherit; }
+.ms input[hidden] { display: none; }
+.ms-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 168px; overflow: auto; padding: 2px; }
+.ms-list p { margin: 0; font-size: 12px; color: var(--dim); }
+.ms .ms-option { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 99px; background: none; color: inherit; font: inherit; font-size: 12.5px; cursor: pointer; transition: background .15s, border-color .15s, transform .1s; }
+.ms .ms-option span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ms .ms-option:hover { border-color: var(--c, var(--accent)); }
+.ms .ms-option:active { transform: scale(.96); }
+.ms .ms-option.on { border-color: var(--c, var(--accent)); background: color-mix(in srgb, var(--c, var(--accent)) 24%, transparent); font-weight: 600; }
+.ms .ms-option.on::after { content: '✓'; font-size: 11px; }
+.ms .meta-dot { width: 10px; height: 10px; }
+.ms .meta-dot.label { width: auto; }
+dialog.meta .ms-list { max-height: 44vh; }
+@media (pointer: coarse) { .ms .ms-option { min-height: 38px; } }

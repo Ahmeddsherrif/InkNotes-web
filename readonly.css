@@ -1,0 +1,5 @@
+/* ---- a read-only page (readonly.js): its badge, and everything that edits is put away ---- */
+#stage[data-lock]::after { content: attr(data-lock); position: absolute; right: 12px; top: 12px; z-index: 3; padding: 5px 12px; border-radius: 99px; font-size: 12px; font-weight: 600; color: #fff; background: #6b4bb8; pointer-events: none; }
+body.locked :is(#history, #tools, #inspector, #selTools, #boxHint, .rrow:is([data-tab=layout], [data-tab=objects], [data-tab=sheet], [data-tab=gtd])) { display: none !important; }
+body.locked #rtabs :is([data-rtab=draw], [data-rtab=layout], [data-rtab=objects], [data-rtab=sheet], [data-rtab=gtd]) { opacity: .35; pointer-events: none; }
+body.locked.inspecting #stage { margin-right: 0; }

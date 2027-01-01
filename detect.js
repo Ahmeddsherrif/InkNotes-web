@@ -69,7 +69,7 @@ export const Detect = (() => {
     const n = state.groups.length, k = state.picked.size, s = n === 1 ? '' : 's';
     state.count.textContent = n;
     state.title.textContent = `object${s} found`;
-    state.hint.textContent = k ? `${k} picked` : 'Drag to group, tap to rename';
+    state.hint.textContent = k ? `${k} picked` : state.page.items.some((s) => s.tp) ? 'Faded grey ink is template: skipped' : 'Drag to group, tap to rename';
     state.ok.textContent = n ? `Create ${n} object${s}` : 'Nothing to create';
     state.ok.disabled = !n;
     state.edit.hidden = !k;
@@ -190,7 +190,7 @@ export const Detect = (() => {
       if (options.done && objects.length) return options.done();
       // Say why no review bar opened.
       const dlg = document.getElementById('dlg');
-      dlg.querySelector('p').textContent = page.items.some((s) => s.t !== 'obj') ? 'Nothing new to detect: all visible ink is already in objects.' : 'Nothing to detect: this page has no ink yet.';
+      dlg.querySelector('p').textContent = page.items.some((s) => s.tp) ? 'Nothing new to detect: template ink is never turned into objects.' : page.items.some((s) => s.t !== 'obj') ? 'Nothing new to detect: all visible ink is already in objects.' : 'Nothing to detect: this page has no ink yet.';
       dlg.querySelector('input').hidden = true;
       if (!dlg.open) dlg.showModal();
       return;

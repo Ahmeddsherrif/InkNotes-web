@@ -100,58 +100,6 @@ dialog form div { display: flex; justify-content: flex-end; gap: 8px; margin-top
 .danger { color: #ff6b6b; }
 #busy { position: fixed; z-index: 40; inset: 0; display: grid; place-items: center; background: #000a; color: #fff; font-size: 16px; font-weight: 600; }
 
-#tplView { position: absolute; inset: 0; z-index: 15; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--col2); container-type: inline-size; }
-#tplView button.soft, #tplView .tm-tools button, #tplView .tm-bulk button { border: 1px solid var(--line); }
-#tplView button.primary:hover { background: var(--accent); }
-#tplView button.on { background: color-mix(in srgb, var(--accent) 22%, transparent); font-weight: 600; }
-.tm-body { flex: 1; display: grid; grid-template-columns: 210px minmax(0, 1fr) 300px; min-height: 0; }
-.tm-side, #tplView aside { overflow-y: auto; padding: 12px; min-height: 0; }
-.tm-side { display: flex; flex-direction: column; gap: 2px; background: var(--panel); border-right: 1px solid var(--line); }
-.tm-side h4 { padding: 14px 8px 4px; }
-.tm-cat { display: flex; align-items: center; gap: 8px; flex: none; text-align: left; }
-.tm-cat span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.tm-cat small { color: var(--dim); }
-.tm-cat.drop { outline: 2px solid var(--accent); }
-.tm-add { flex: none; text-align: left; color: var(--dim); }
-.tm-manage { display: flex; gap: 4px; flex: none; }
-.tm-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.tm-tools, .tm-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
-.tm-tools small { margin-left: auto; color: var(--dim); }
-#tplView .tm-tools select, #tplView .tm-bulk select { width: auto; font-size: 13px; padding: 5px 8px; }
-.tm-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.tm-chips button { border-radius: 99px; padding: 4px 11px; }
-.tm-bulk { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-.tm-list { flex: 1; overflow-y: auto; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; align-content: start; }
-.tm-list.list { grid-template-columns: 1fr; gap: 4px; }
-.tm-card { position: relative; border: 1px solid var(--line); border-radius: 12px; padding: 6px; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 170px; transition: border-color .15s, background .15s; }
-.tm-card:hover { background: var(--hover); }
-.tm-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.tm-card.marked { background: color-mix(in srgb, var(--accent) 20%, transparent); }
-.tm-card img { display: block; width: 100%; aspect-ratio: 360 / 260; border-radius: 8px; background: var(--paper); }
-.tm-label { display: flex; flex-direction: column; min-width: 0; padding: 6px 2px 0; }
-.tm-label b { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.tm-label small { color: var(--dim); }
-.tm-card em { position: absolute; left: 10px; top: 10px; font-size: 10px; font-style: normal; background: var(--accent); color: #fff; border-radius: 99px; padding: 2px 8px; }
-#tplView .tm-star { position: absolute; right: 9px; top: 9px; padding: 1px 6px; background: var(--glass); opacity: 0; }
-.tm-card:hover .tm-star, #tplView .tm-star.on { opacity: 1; }
-.tm-star.on { color: #f2c200; }
-.tm-list.list .tm-card { display: flex; align-items: center; gap: 12px; contain-intrinsic-size: auto 56px; }
-.tm-list.list img { width: 62px; }
-.tm-list.list .tm-label { flex: 1; padding: 0; }
-.tm-list.list em, .tm-list.list .tm-star { position: static; }
-.tm-empty { grid-column: 1 / -1; color: var(--dim); text-align: center; padding: 40px 0; }
-#tplView aside { display: flex; flex-direction: column; gap: 8px; border-left: 1px solid var(--line); }
-.tm-preview { width: 100%; flex: none; aspect-ratio: 4 / 3; border-radius: 10px; border: 1px solid var(--line); }
-.tm-field { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 8px; color: var(--dim); margin-top: 6px; }
-.tm-field input[type=checkbox] { justify-self: start; width: 16px; height: 16px; }
-.tm-colour { display: flex; align-items: center; gap: 8px; }
-.tm-colour input { width: 40px; height: 30px; border: 0; background: none; }
-.tm-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
-.tm-actions.two { display: grid; grid-template-columns: 1fr 1fr; }
-.tm-actions button { border: 1px solid var(--line); }
-#tplView summary { cursor: pointer; font-weight: 600; margin-top: 6px; }
-#tplbar { left: 50%; transform: translateX(-50%); top: 72px; gap: 12px; padding: 6px 8px 6px 16px; white-space: nowrap; }
-body.full #tplbar { top: 80px; }
 
 #sheet { position: absolute; inset: 0 8px 8px; z-index: 10; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
 #sheet header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; }
@@ -165,17 +113,7 @@ body.full #tplbar { top: 80px; }
 #sheet th button[data-dir]::after { content: ' ' attr(data-dir); }
 #sheet canvas { width: 140px; height: 56px; cursor: pointer; display: block; background: #1f1e1d; border-radius: 6px; }
 
-.tm-group { grid-column: 1 / -1; padding: 6px 0 0; }
 /* Beside the sidebar there is often little room: categories go on top and the details below. */
-@container (max-width: 860px) {
-  .tm-body { display: flex; flex-direction: column; }
-  .tm-side { flex-direction: row; flex: none; overflow-x: auto; padding: 8px; border-right: 0; border-bottom: 1px solid var(--line); }
-  .tm-side h4 { display: none; }
-  .tm-side > * { white-space: nowrap; }
-  .tm-main { flex: 1; min-height: 45%; }
-  #tplView aside { flex: 0 1 auto; max-height: 38%; border: 0; border-top: 1px solid var(--line); }
-  #tplView .tm-preview { display: none; }
-}
 
 
 #printArea { display: none; }
@@ -259,7 +197,6 @@ dialog.meta::backdrop { background: #0007; }
 .meta-field { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; width: 100%; min-height: 32px; text-align: left; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
 .meta-field:empty::before { content: '＋'; color: var(--dim); }
 
-.tm-version { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
 /* "Move to" picker */
 
@@ -322,9 +259,3 @@ dialog.dt-panel[open] { display: flex; }
 dialog.dt-panel header { cursor: default; }
 .dt-panel .dt-tile.on { background: var(--accent); color: var(--on-accent); }
 
-#tplView input:not([type=checkbox], [type=color], [type=range]), #tplView select, .rrow[data-tab="templates"] select { box-sizing: border-box; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); font: inherit; font-size: 13px; }
-.rrow[data-tab="templates"] select option { background: var(--panel); color: var(--text); }
-@container (max-width: 860px) {
-  #tplView .tm-actions { display: grid; grid-template-columns: 1fr 1fr; }
-  .tm-list { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
-}

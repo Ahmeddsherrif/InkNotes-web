@@ -2,13 +2,12 @@ import { Meta } from './meta.js';
 import { Log } from './log.js';
 import { Ctx } from './ctx.js';
 import { ObjectPanel } from './objects.js';
-import { Library } from './library.js';
 import { inkPreview } from './preview.js'; // thumbnails in the phone's page rows
 import { Icons } from './icons.js';
 import { SideMode } from './sidemode.js';
 import { DataGrid } from './datagrid.js';
-import { columnDrop, headLabel, shut as shutMenu } from './excel-menu.js';
-import { elements, grouped } from './tree.js';
+import { columnDrop, headLabel, shut as shutMenu, glyph } from './excel-menu.js';
+import { elements, grouped, heading } from './tree.js';
 // Tags view: labels and categories as a sheet over the page, with resizable columns; its commands sit in the top row. Choosing one fills
 // the left sidebar (sidemode.js) with only what carries it. A row can be dragged onto any sidebar row.
 export const Manager = (() => {
@@ -53,16 +52,13 @@ export const Manager = (() => {
       return { type: row ? 'Sheet row' : 'Object', id: r.obj.id, record: r, name: (row ? r.obj.f?.Name || `Row ${r.obj.n}` : r.obj.name) || 'Unnamed object', path: `${at.path} › ${at.name}`, nb: at.nb, sec: at.sec, page: at.page };
     });
   }
-  const templates = () => (host.tree().templates || []).map((t) => ({ type: 'Template', id: t.id, template: t, name: t.name, path: 'Templates' }));
   const catName = (id) => (host.tree().tcats || []).find((c) => c.id === id)?.name || '';
   // The labels or categories (of the shown kind) that an item carries.
   function marks(it, k = kind) {
     if (it.node) return k === 'label' ? it.node.labels || [] : it.node.cat ? [it.node.cat] : [];
-    if (it.template) return k === 'category' && catName(it.template.cat) ? [catName(it.template.cat)] : [];
     return k === 'label' ? Meta.split(it.record.obj.tags) : it.record.obj.cat ? [it.record.obj.cat] : [];
   }
-  const accepts = (it) => !it.template || kind === 'category';
-  const everything = () => { const all = nodes(); return [...all, ...things(all), ...templates()]; };
+  const everything = () => { const all = nodes(); return [...all, ...things(all)]; };
   const names = (k = kind) => Meta.names(k, records.flatMap((r) => (k === 'label' ? Meta.split(r.obj.tags) : [r.obj.cat || ''])));
 
   // ---------- changes ----------
@@ -70,10 +66,8 @@ export const Manager = (() => {
   async function mark(id, list, on = true) {
     const it = everything().find((x) => x.id === id);
     if (!it || !list.length) return;
-    if (!accepts(it)) return host.ask('Templates take a category, not labels.', null);
     const now = marks(it), next = on ? Meta.split([...now, ...list].join('\n')) : now.filter((n) => !has(list, n));
     if (it.node) { if (kind === 'label') it.node.labels = next; else it.node.cat = on ? Meta.ensure('category', list[0]).name : ''; host.changed(); }
-    else if (it.template) { it.template.cat = on ? Meta.ensure('category', list[0]).id : ''; host.changed(); }
     else {
       const obj = kind === 'label' ? { ...it.record.obj, tags: Meta.join(next) } : { ...it.record.obj, cat: on ? list[0] : '' };
       it.record.obj = obj;
@@ -110,7 +104,6 @@ export const Manager = (() => {
   const paintMany = (list, colour) => { list.forEach((n) => Meta.paint(kind, n, colour)); draw(); };
 
   // ---------- the sidebar, filtered to the chosen label or category ----------
-  const TEMPLATES_BOOK = { id: 'templates', name: 'Templates' };
   function sideRow(kind_, obj, name, sub, { selected: on = false, direct = null, onclick, depth = 0 } = {}) {
     const el_ = SideMode.row({ kind: kind_, obj, name, sub, selected: on, depth }, onclick);
     if (direct) { // carries it itself: it can be taken off here
@@ -121,15 +114,14 @@ export const Manager = (() => {
     }
     return el_;
   }
-  const TYPE_WORDS = { Notebook: 'notebook', 'Section group': 'section group', Section: 'section', Page: 'page', Object: 'object', 'Sheet row': 'sheet row', Template: 'template' };
+  const TYPE_WORDS = { Notebook: 'notebook', 'Section group': 'section group', Section: 'section', Page: 'page', Object: 'object', 'Sheet row': 'sheet row' };
   const summary = (found) => Object.entries(TYPE_WORDS).map(([type, word]) => { const n = found.filter((it) => it.type === type).length; return n ? plural(n, word) : ''; }).filter(Boolean).join(', ');
   function side() {
     const found = everything().filter((it) => has(marks(it), active));
-    const notes = found.filter((it) => !it.template), tpl = found.filter((it) => it.template);
+    const notes = found;
     const direct = (id) => notes.find((it) => it.id === id);
     const note = (id, within) => [direct(id) ? 'Tagged' : '', within ? `${within} inside` : ''].filter(Boolean).join(' · ');
     const books = [...new Map(notes.map((it) => [it.nb.id, it.nb])).values()];
-    if (tpl.length) books.push(TEMPLATES_BOOK);
     const book = SideMode.choose(books, at.book);
     const mine = notes.filter((it) => it.nb.id === book?.id);
     const sections = (book?.sections || []).filter((x) => mine.some((it) => it.sec?.id === x.id));
@@ -141,7 +133,8 @@ export const Manager = (() => {
     const see = (p, objId, thing) => { at.page = p.id; at.object = objId; at.thing = thing && { id: thing.id, row: !!thing.record.obj.row }; peek(true); host.peek(book.id, section.id, p.id, objId); };
     const phone = innerWidth <= 600 || document.body.classList.contains('ph'); // no Objects column there
     const shownPage = SideMode.choose(pages, at.page);
-    const pageRows = pages.flatMap((p) => {
+    const pageRows = grouped(pages, (p) => p, 'pages').flatMap((p) => {
+      if (p.head) return [heading(p.head, p.own)];
       const things_ = mine.filter((it) => it.record && it.page.id === p.id);
       return [sideRow('page', p, p.title || 'Untitled page', note(p.id, things_.length), { direct: direct(p.id), selected: peeking && at.page === p.id && !at.object, onclick: () => see(p) }),
         ...(phone ? things_ : []).map((it) => {
@@ -152,25 +145,24 @@ export const Manager = (() => {
         })];
     });
     // every object and row of the chosen page; those that carry the name are marked
-    const onPage = !shownPage || book === TEMPLATES_BOOK ? [] : things().filter((it) => it.page.id === shownPage.id);
+    const onPage = !shownPage ? [] : things().filter((it) => it.page.id === shownPage.id);
     const cards = onPage.map((it) => {
       const tagged = direct(it.id);
       return { strokes: it.record.strokes, name: it.name, selected: peeking && at.object === it.id, tag: tagged && Meta.colour(kind, active),
         open: () => see(shownPage, it.record.obj.row ? undefined : it.id, it),
         extra: [el('small', { textContent: it.type }), tagged ? el('button', { type: 'button', className: 'untag', title: `Remove “${active}”`, ariaLabel: `Remove “${active}” from ${it.name}`, innerHTML: Icons.svg('close'), onclick: (e) => { e.stopPropagation(); mark(it.id, [active], false); } }) : null] };
     });
-    const templateRows = tpl.map((it) => sideRow('page', it.template, it.name, 'Template', { direct: it, onclick: () => Library.open(it.id) }));
 
     const columns = {
       title: book?.name || active,
       books: { empty: `Nothing has “${active}” yet.`,
-        rows: elements(grouped(books, (b) => b, 'notebooks'), (b) => sideRow('book', b, b.name, b === TEMPLATES_BOOK ? plural(tpl.length, 'template') : note(b.id, notes.filter((it) => it.nb.id === b.id && it.id !== b.id).length),
+        rows: elements(grouped(books, (b) => b, 'notebooks'), (b) => sideRow('book', b, b.name, note(b.id, notes.filter((it) => it.nb.id === b.id && it.id !== b.id).length),
           { selected: b.id === book?.id, direct: direct(b.id), onclick: () => { at = { book: b.id }; SideMode.render(); } })) },
-      sections: { empty: book && book !== TEMPLATES_BOOK && direct(book.id) ? 'The notebook itself has it. Nothing inside does.' : '',
+      sections: { empty: book && direct(book.id) ? 'The notebook itself has it. Nothing inside does.' : '',
         rows: [...groups.map((g) => sideRow('group', g, g.name, 'Tagged', { direct: direct(g.id), onclick: () => {} })),
-          ...sections.map((x) => sideRow('section', x, x.name, note(x.id, mine.filter((it) => it.sec?.id === x.id && it.id !== x.id).length),
+          ...elements(grouped(sections, (x) => x, 'sections'), (x) => sideRow('section', x, x.name, note(x.id, mine.filter((it) => it.sec?.id === x.id && it.id !== x.id).length),
             { selected: x.id === section?.id, direct: direct(x.id), onclick: () => { at = { book: book.id, section: x.id }; SideMode.render(); } }))] },
-      pages: book === TEMPLATES_BOOK ? { rows: templateRows, empty: '' } : { rows: pageRows, empty: section ? 'The section itself has it. No page inside does.' : '' }
+      pages: { rows: pageRows, empty: section ? 'The section itself has it. No page inside does.' : '' }
     };
 
     const add = kind === 'label' || host.current().Page ? btn('Add to open page', () => { const id = host.current().Page; if (id) mark(id, [active]); }) : null;
@@ -314,9 +306,27 @@ export const Manager = (() => {
       node.dataset.group = id;
       return [node];
     };
-    const empty = () => el('div', {}, el('p', { textContent: narrowed() ? `No ${WORD[kind][1].toLowerCase()} match.` : `No ${WORD[kind][1].toLowerCase()} yet. Type a name in the bottom row and press Enter.` }),
-      narrowed() ? btn('Clear filters', clearFilters, 'primary') : null);
-    rows.replaceChildren(...(!list.length ? [empty()] : sets().flatMap(section)));
+    const plural = WORD[kind][1].toLowerCase(), typed = search.value.trim();
+    // One removable chip per thing that is narrowing the list.
+    const chip = (title, value, drop) => {
+      const c = btn('', () => { drop(); grid.scrollTop = 0; draw(); }, 'mgr-chip', `Remove the ${title.toLowerCase()} filter`);
+      c.append(el('small', { textContent: title }), el('b', { textContent: value, dir: 'auto' }), glyph('close'));
+      return c;
+    };
+    const active_ = () => el('div', { className: 'mgr-filters', role: 'status' }, glyph('funnel'),
+      el('span', { textContent: `${list.length} of ${all.length}` }),
+      ...[typed && chip('Search', typed, () => { search.value = ''; }),
+        ...Object.entries(filters).filter(([, set]) => set.size).map(([col, set]) => chip(HEADS[col], `${set.size} hidden`, () => { set.clear(); }))].filter(Boolean),
+      btn('Clear all', clearFilters, 'mgr-clear'));
+    const empty = () => {
+      const on = narrowed(), icon = el('i', {}, glyph(on ? 'funnel' : 'tag'));
+      const actions = on ? el('div', {}, btn('Clear filters', clearFilters, 'primary'),
+        typed && !has(all, typed) ? btn(`Create “${typed}”`, () => { adder.value = typed; search.value = ''; create(); }) : '') : '';
+      return el('div', { className: 'mgr-empty' }, icon,
+        el('b', { textContent: on ? `No ${plural} match` : `No ${plural} yet` }),
+        el('p', { textContent: on ? 'Remove a filter or try a different search.' : 'Type a name in the bottom row and press Enter.' }), actions);
+    };
+    rows.replaceChildren(...[narrowed() ? active_() : null, ...(!list.length ? [empty()] : sets().flatMap(section))].filter(Boolean));
     grid.scrollTop = top;
     SideMode.render();
   }
@@ -366,7 +376,6 @@ export const Manager = (() => {
     finder = el('label', { className: 'mgr-search' });
     finder.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>';
     finder.append(search, el('kbd', { textContent: '/', title: 'Press / to search' }));
-    Library.shelf.watch(refresh);
     document.querySelector('.rrow[data-tab="manager"]').append(finder);
     colourIn = btn('', (e) => { const at = e.currentTarget.getBoundingClientRect(); Ctx.show(at.left, at.top - 120, [['Colour'], { colors: Meta.COLOURS, current: colour_, pick: setColour }]); }, 'mgr-swatch', 'Colour (automatic unless you choose)');
     const enter = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); create(); } };

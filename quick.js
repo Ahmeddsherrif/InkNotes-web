@@ -32,7 +32,7 @@ export function createQuick(ctx) {
   const snap = () => document.body.classList.add('snap');
   const unsnap = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => { document.body.classList.remove('snap'); done(); })));
   async function quickCapture() {
-    if (ctx.capturing || ctx.editing) return;
+    if (ctx.capturing) return;
     ctx.capturing = true;
     try {
       Ink.finishText();

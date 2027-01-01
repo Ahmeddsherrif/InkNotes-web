@@ -16,7 +16,6 @@ export function createPens(ctx) {
   const $ = (id) => document.getElementById(id);
   // ---- toolbar ----
   const s = Ink.settings;
-  s.finger = !!ctx.tree.finger;
   s.eraseMode = ctx.tree.eraseMode || 'stroke';
   // The white pen is permanent: always first after the eraser. Only its size can change.
   const WHITE = '#ffffff';
@@ -49,9 +48,9 @@ export function createPens(ctx) {
       }
     },
     input: {
-      read: () => ({ finger: !!s.finger, eraseMode: s.eraseMode, eraseSize: s.size.eraser, textSize: s.size.text, pressure: { on: s.pen.on, strength: s.pen.strength, feel: s.pen.feel }, key: Inbox.shortcut.get() }),
+      read: () => ({ eraseMode: s.eraseMode, eraseSize: s.size.eraser, textSize: s.size.text, pressure: { on: s.pen.on, strength: s.pen.strength, feel: s.pen.feel }, key: Inbox.shortcut.get() }),
       apply(v) {
-        s.finger = ctx.tree.finger = !!v.finger; s.eraseMode = ctx.tree.eraseMode = v.eraseMode || 'stroke';
+        s.eraseMode = ctx.tree.eraseMode = v.eraseMode || 'stroke';
         s.size.eraser = ctx.tree.eraseSize = v.eraseSize || 14; s.size.text = ctx.tree.textSize = v.textSize || 20;
         s.pen = { ...s.pen, ...v.pressure };
         Inbox.shortcut.set(v.key || 'Ctrl+Q');
@@ -65,7 +64,7 @@ export function createPens(ctx) {
   };
   const DEFAULTS = {
     pens: JSON.stringify({ pens: fixPens(ctx.PENS.map(([t, c, w]) => ({ t, c, w }))), recent: [] }),
-    input: JSON.stringify({ finger: false, eraseMode: 'stroke', eraseSize: 14, textSize: 20, pressure: { on: true, strength: 100, feel: 0 }, key: 'Ctrl+Q' }),
+    input: JSON.stringify({ eraseMode: 'stroke', eraseSize: 14, textSize: 20, pressure: { on: true, strength: 100, feel: 0 }, key: 'Ctrl+Q' }),
     app: null // retention has no fixed default here: it is shared once it is changed
   };
   // "at" is when a group last changed; untouched defaults are never uploaded, so they cannot overwrite Drive.
@@ -115,8 +114,6 @@ export function createPens(ctx) {
       if (again) popup(row.children[i + 1], p.t);
     }));
     document.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === s.tool));
-    $('ruler').classList.toggle('on', !!s.ruler);
-    $('finger').classList.toggle('on', s.finger);
     state(); Ink.cursor();
   }
   // Drag a pen sideways to move it. The eraser and the white pen stay where they are.
@@ -266,9 +263,7 @@ export function createPens(ctx) {
   $('addPen').onclick = () => ctx.below($('addPen'), [['Add to toolbar'], ...[['Pen', 'pen', '#1b1b1f', 3], ['Highlighter', 'hl', '#7df08a', 20]].map(([label, t, c, w]) => [label, () => {
     pens().push({ t, c, w }); choose(pens().length - 1); ctx.saveTree(); toolbar(); popup($('penRow').lastElementChild, t);
   }])]);
-  $('ruler').onclick = () => { s.ruler = !s.ruler; if (s.ruler && s.tool !== 'hl') setTool('pen'); else toolbar(); };
   $('undo').onclick = () => { Ink.undo(); Sheet.reload(); }; $('redo').onclick = () => { Ink.redo(); Sheet.reload(); };
-  $('finger').onclick = () => { s.finger = !s.finger; ctx.tree.finger = s.finger; ctx.saveTree(); toolbar(); };
   $('manageMeta').onclick = () => View.setTab('labels');
   return { keepPrefs, choose, toolbar, setTool, state, s, GROUPS, seen, pens, movePen, popup, KINDS, currentPen: () => current };
 }

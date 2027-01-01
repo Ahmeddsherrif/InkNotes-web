@@ -62,3 +62,25 @@ body.tagview #nav .item.page.sub-item { min-height: 46px; margin-left: 16px; gap
 @container (max-width: 520px) {
   .mgr-name span { font-size: 13px; }
 }
+
+/* Active filters and empty state */
+#manager .glyph { display: inline-flex; flex: none; width: 14px; height: 14px; }
+#manager .glyph svg { width: 100%; height: 100%; }
+.mgr-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 7%, transparent); font-size: 12.5px; }
+.mgr-filters > .glyph { color: var(--accent); }
+.mgr-filters > span:not(.glyph) { color: var(--dim); margin-inline-end: 4px; }
+#manager .mgr-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; height: 28px; padding: 0 8px 0 11px; border-radius: 99px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); transition: background .15s; }
+#manager .mgr-chip:hover { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.mgr-chip small { color: var(--dim); }
+.mgr-chip b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.mgr-chip .glyph { width: 12px; height: 12px; opacity: .7; }
+#manager .mgr-clear { margin-inline-start: auto; height: 28px; padding: 0 12px; border-radius: 99px; background: none; color: var(--accent); font-weight: 600; }
+#manager .mgr-clear:hover { background: var(--hover); }
+.mgr-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 36px 16px; text-align: center; }
+.mgr-empty i { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
+#manager .mgr-empty i .glyph { width: 22px; height: 22px; }
+.mgr-empty b { font-size: 15px; }
+#manager .mgr-empty p { margin: 0; padding: 0; color: var(--dim); }
+.mgr-empty > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+#manager .mgr-empty button { height: 34px; max-width: 280px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 18px; border-radius: 99px; border: 1px solid var(--line); }
+#manager .mgr-empty button.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent, #fff); }

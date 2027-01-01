@@ -19,7 +19,7 @@ export const PhoneUI = (() => {
     share: 'M12 15V4M8 8l4-4 4 4M5 12v8h14v-8', sync: 'M19 8a8 8 0 0 0-14 1M5 16a8 8 0 0 0 14-1M19 4v4h-4M5 20v-4h4', sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2',
     gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M18 6l-2 2M8 16l-2 2'
   };
-  let api = null, screen = 'books', mode = null, basket = false, finger = false, wasPage = false, head, tabs, fab, sheet;
+  let api = null, screen = 'books', mode = null, basket = false, wasPage = false, head, tabs, fab, sheet;
   const btn = (title, icon, run, props = {}) => {
     const b = el('button', { type: 'button', title, onclick: run, ...props });
     b.setAttribute('aria-label', title);
@@ -49,9 +49,7 @@ export const PhoneUI = (() => {
 
   function update() {
     const page = onPage(), body = document.body;
-    // A finger scrolls a page until Draw is on, as in OneNote. The saved setting is not changed.
-    if (page && !wasPage) finger = !!Ink.settings.finger;
-    if (page) Ink.settings.finger = mode === 'draw'; else if (wasPage) { Ink.settings.finger = finger; mode = null; }
+    if (!page && wasPage) mode = null;
     wasPage = page;
     const view = page ? 'page' : screen, recent = body.classList.contains('recent');
     body.dataset.screen = view; body.dataset.mode = page && mode ? mode : '';
@@ -111,12 +109,12 @@ export const PhoneUI = (() => {
       ['Send Copy of Page', () => $('export').click(), 'share'],
       ['Sync Now', () => Sync.syncNow(), 'sync'],
       ['Switch Background', () => { api.theme(); update(); }, 'sun'],
-      ['Settings', () => { Ink.settings.finger = finger; $('settingsBtn').click(); }, 'gear'],
+      ['Settings', () => $('settingsBtn').click(), 'gear'],
       ['More Tools', moreTools, 'more']], true);
   }
   function moreTools() {
     open([['Page'], ['Page options', () => document.querySelector('#pageList .item.sel')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))],
-      ['Templates', () => tools('templates')], ['View and zoom', () => tools('view')],
+      ['Templates notebook', () => Library.open()], ...(Library.inside() ? [] : [['New page from template', () => Library.newPage()]]), ['View and zoom', () => tools('view')],
       ['Ink Notes'], ['Object tools', () => tools('objects')], ['GTD tools', () => tools('gtd')], ['Object list', () => { mode = null; tab('objects'); go('objects'); if ($('objs').classList.contains('shut')) $('objToggle').click(); }],
       ['Table', () => tools('sheet')], ['Labels', () => tools('labels')], ['Categories', () => tools('categories')],
       ['App'], ['Sync center', () => Account.center()], ['All commands', () => $('more').click()]]);

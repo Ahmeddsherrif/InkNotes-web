@@ -29,6 +29,17 @@ export const ObjectPanel = (() => {
     const name = await InlineRename($('objList').querySelector(`[data-id="${CSS.escape(obj.id)}"] .obj-text > span`), obj.name || '');
     if (name !== null) change(obj, { name });
   }
+  // One category, or labels added and removed, for many objects at once.
+  function assign(kind, ids) {
+    const found = () => objects().filter((r) => ids.includes(r.obj.id)).map((r) => r.obj);
+    const read = (o) => (kind === 'label' ? Meta.split(o.tags) : o.cat ? [o.cat] : []);
+    let shared = found().map(read).reduce((all, mine) => all.filter((n) => mine.includes(n)), found().map(read)[0] || []);
+    Meta.pick({ kind, title: `${kind === 'label' ? 'Labels' : 'Category'} for ${ids.length} object${ids.length === 1 ? '' : 's'}`, selected: shared, onChange: (next) => {
+      const gone = shared.filter((n) => !next.includes(n));
+      host.saveMany(found().map((o) => ({ ...o, ...(kind === 'label' ? { tags: Meta.join([...read(o).filter((n) => !gone.includes(n)), ...next]) } : { cat: next[0] || '' }) })));
+      shared = next;
+    } });
+  }
   const pickCategory = (obj) => Meta.pick({ kind: 'category', title: `Category for ${obj.name || 'object'}`, selected: valuesOf(obj).category, onChange: ([v]) => change(obj, { cat: v || '' }) });
   const pickLabels = (obj) => Meta.pick({ title: `Labels for ${obj.name || 'object'}`, selected: Meta.split(obj.tags), onChange: (v) => change(obj, { tags: Meta.join(v) }) });
   function show(obj, move) {
@@ -117,6 +128,8 @@ export const ObjectPanel = (() => {
       commands: {
         select: (ids) => { host.clearPicked(); ids.forEach((id) => host.select(id)); },
         unselect: () => { host.clearPicked(); host.show([]); },
+        category: (ids) => assign('category', ids),
+        labels: (ids) => assign('label', ids),
         unlink: (ids) => { host.clearPicked(); actions.ungroup(ids); },
         remove: async (ids) => { if (await host.ask(`Delete ${ids.length} object${ids.length === 1 ? '' : 's'} and their ink?`, null)) { host.clearPicked(); actions.destroy(ids); } },
         // hidden objects leave the page, and stay listed (faded) so they can be shown again

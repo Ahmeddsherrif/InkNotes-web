@@ -1,0 +1,43 @@
+.slot-layer { position: absolute; inset: 0; z-index: 4; overflow: hidden; touch-action: none; cursor: crosshair; }
+.slot-box { position: absolute; box-sizing: border-box; border: 2px dashed var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, transparent); cursor: move; user-select: none; }
+.slot-box.on { border-style: solid; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.slot-box b { position: absolute; left: 8px; right: 8px; top: 4px; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; background: var(--panel); border-radius: 4px; padding: 0 4px; }
+.slot-box i { position: absolute; right: -8px; bottom: -8px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); cursor: nwse-resize; }
+.float.slot-props { right: 12px; bottom: 12px; width: 250px; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px; z-index: 6; max-height: calc(100% - 230px); overflow: auto; }
+.slot-props label { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 8px; }
+.slot-props input:not([type=checkbox]), .slot-props select, .slot-grid input:not([type=checkbox]), #slotbar select { font: inherit; padding: 6px 8px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.slot-props input[type=checkbox] { justify-self: start; }
+.slot-props h4 { margin: 4px 0 0; font-size: 12px; color: var(--dim); }
+.slot-props > div { display: flex; justify-content: space-between; }
+.slot-grid { width: min(360px, 92vw); }
+.slot-grid input:not([type=checkbox]) { width: 100%; box-sizing: border-box; margin: 0 0 8px; }
+#slotbar { left: 50%; bottom: 16px; transform: translateX(-50%); gap: 8px; white-space: nowrap; }
+#slotbar[hidden] { display: none; }
+#slotbar button { padding: 6px 14px; }
+.slot-hint { position: absolute; z-index: 4; box-sizing: border-box; pointer-events: none; border: 2px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 16%, transparent); transition: left .16s ease, top .16s ease, width .16s ease, height .16s ease; animation: slot-in .18s ease-out; }
+.slot-hint b { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); max-width: 90%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 3px 10px; border-radius: 99px; background: var(--accent); color: var(--on-accent, #fff); font-size: 12px; }
+.slot-hint.landed { animation: slot-landed .6s ease-out forwards; }
+@keyframes slot-in { from { opacity: 0; transform: scale(.96); } }
+@keyframes slot-landed { 30% { transform: scale(1.04); } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .slot-hint { animation: none; transition: none; } }
+.slot-box small { position: absolute; left: 12px; right: 12px; top: 24px; opacity: .7; font-size: 11px; pointer-events: none; }
+.slot-grid fieldset { margin: 0 0 10px; border: 1px solid var(--line); border-radius: 8px; }
+.slot-pick { display: flex; flex-wrap: wrap; gap: 6px 12px; max-height: 130px; overflow: auto; margin-top: 8px; }
+.band-layer { position: absolute; inset: 0; z-index: 20; cursor: crosshair; touch-action: none; }
+.band-layer div { position: absolute; background: color-mix(in srgb, var(--accent) 25%, transparent); border: 1px dashed var(--accent); }
+/* The one layout panel */
+.rrow[data-tab="layout"] #slotbar { position: static; display: flex; gap: 8px; padding: 0; background: none; border: 0; box-shadow: none; transform: none; }
+.rrow[data-tab="layout"] #slotbar[hidden] { display: none; }
+#snapTool[hidden] { display: none; }
+
+/* The layout shown while objects are dragged */
+.snap-layer { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; transition: opacity .2s ease; }
+.snap-layer.leaving { opacity: 0; }
+.snap-slot { position: absolute; box-sizing: border-box; border: 1.5px dashed color-mix(in srgb, var(--c, var(--accent)) 60%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--c, var(--accent)) 6%, transparent); animation: snap-in .32s cubic-bezier(.22,1.2,.36,1) backwards; transition: background .18s, box-shadow .22s, transform .24s cubic-bezier(.3,1.5,.5,1), opacity .18s; }
+.snap-slot b { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); max-width: 90%; box-sizing: border-box; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 3px 11px; border-radius: 99px; font-size: 12px; background: var(--raised); color: var(--text); box-shadow: 0 2px 8px #0003; }
+.snap-layer.aiming .snap-slot:not(.hot) { opacity: .45; }
+.snap-slot.hot { z-index: 1; border: 2px solid var(--c, var(--accent)); background: color-mix(in srgb, var(--c, var(--accent)) 18%, transparent); transform: scale(1.012); animation: snap-glow 1.2s ease-in-out infinite; }
+.snap-slot.hot b { background: var(--c, var(--accent)); color: #fff; }
+@keyframes snap-in { from { opacity: 0; transform: scale(.96); } }
+@keyframes snap-glow { 0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, var(--accent)) 22%, transparent), 0 10px 28px #0003; } 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--c, var(--accent)) 12%, transparent), 0 14px 34px #0004; } }
+@media (prefers-reduced-motion: reduce) { .snap-slot, .snap-slot.hot { animation: none; transition: none; transform: none; } }

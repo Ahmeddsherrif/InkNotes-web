@@ -17,30 +17,10 @@ body.sidemode .listbar:not(.side-head), body:not(.sidemode) .side-head, .obj-hea
 .listbar .lb-search button { width: 26px; height: 26px; }
 @media (min-width: 601px) { .listbar #objClose { display: none; } }
 @media (prefers-reduced-motion: no-preference) { .lb-search, .lb-title { transition: flex-basis .24s var(--slide), flex-grow .24s, opacity .18s; } }
-/* The sort, filter and hide menu: the sheet's drop-down (.xl-pop) in titled cards */
-.xl-pop.lb-menu { width: 304px; max-width: calc(100vw - 16px); gap: 8px; padding: 10px; border-radius: 16px; font-size: 13px; z-index: 900; }
-.lb-menu > * { flex: none; }
-.lb-menu header { display: flex; align-items: baseline; gap: 8px; padding: 0 2px 0 6px; }
-.lb-menu header strong { font-size: 15px; }
-.lb-menu header small { flex: 1; color: var(--dim); }
-.lb-menu header .xl-item { align-self: center; padding: 4px; }
-.lb-menu section { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--text) 3%, transparent); }
-.xl-pop.lb-menu h4 { margin: 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
 .lb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
-.xl-pop.lb-menu .xl-item { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 6px; border-radius: 8px; white-space: nowrap; }
-.xl-pop.lb-menu .xl-item.on { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.xl-pop.lb-menu .xl-item:disabled { opacity: .4; }
 .lb-grid .danger { grid-column: 1 / -1; justify-content: center; }
-.xl-pop .glyph { display: inline-flex; flex: none; width: 15px; height: 15px; }
-.xl-pop .glyph svg { width: 100%; height: 100%; }
 .lb-chips, .lb-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .lb-tabs { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
-.lb-menu .lb-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: none; color: var(--text); font-size: 12.5px; }
-.lb-menu .lb-chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.lb-menu .xl-list { min-height: 68px; max-height: 172px; flex: none; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
-.lb-menu .xl-row { min-height: 28px; }
-.xl-pop.lb-menu footer { margin-top: 0; }
-@media (pointer: coarse) { .xl-pop.lb-menu .xl-item, .lb-menu .xl-row, .lb-menu .lb-chip { min-height: 36px; } }
 .list-group { flex: none; margin: 0; padding: 10px 12px 4px; font-size: 12px; font-weight: 600; color: var(--dim); }
 
 /* Hover preview of an object */
