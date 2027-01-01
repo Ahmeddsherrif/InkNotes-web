@@ -1,6 +1,7 @@
 // Entry point. Each module states what it needs; this list keeps the start-up order.
 import './redact.js';
 import './log.js';
+import './health.js';
 import './icons.js';
 import './store.js';
 import './mirror.js';

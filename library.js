@@ -139,7 +139,7 @@ export const Library = (() => {
           if (t.category) { let c = cats().find((x) => x.name === t.category); if (!c) cats().push(c = { id: uid(), name: String(t.category).slice(0, 60) }); cat = c.id; }
           await create(String(t.name || 'Template').slice(0, 80), String(t.template || 'blank'), Array.isArray(t.items) ? t.items : [], cat);
         }
-      } catch (e) { Log.error('Template import failed: ' + e.message, 'templates'); host.ask('Import failed: ' + e.message, null); }
+      } catch (e) { Log.fail('Template import failed', e, 'templates'); host.ask('Import failed: ' + e.message, null); }
     };
     input.click();
   }

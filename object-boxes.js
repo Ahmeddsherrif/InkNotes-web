@@ -31,7 +31,7 @@ export function createBoxes(currentTool) {
     function changed(label) { Log.audit(label); ObjectPanel.refresh(true); }
     function run(name) {
       const result = commands[name](page, chosen());
-      if (result) { select(result.ids); changed(result.label); }
+      if (result) { select(result.ids); changed(result.label); if (name === 'delete') Sheet.reload(); }
       layer.paint();
     }
     function tag(g, i) {
@@ -52,7 +52,7 @@ export function createBoxes(currentTool) {
       const k = selected.size, lasso = mode() === 'lasso';
       hint.textContent = !list.length ? 'No objects yet. Choose Lasso and circle ink to make one.'
         : lasso ? 'Circle several to merge them, or part of one to split it off.'
-        : k > 1 ? `${k} picked. Merge (M), Split (S), Ungroup (Del), or drag to move.`
+        : k > 1 ? `${k} picked. Merge (M), Split (S), Ungroup (U), Delete (Del), or drag to move.`
         : k ? '1 picked. Drag to move it, or press Split (S).'
         : `${list.length} object${list.length === 1 ? '' : 's'}. Click to pick, Ctrl or Shift adds more, drag to move. Lasso (L) merges and splits.`;
       return nodes;
@@ -72,7 +72,7 @@ export function createBoxes(currentTool) {
       if (e.defaultPrevented || document.querySelector('dialog[open]') || e.target.matches?.('input, textarea, [contenteditable]')) return;
       const k = e.key.toLowerCase(), command = e.ctrlKey || e.metaKey;
       const act = command || !picked().size ? null : k === 'escape' ? () => { select([]); layer.paint(); }
-        : k === 'm' ? () => run('merge') : k === 's' ? () => run('split') : k === 'delete' || k === 'backspace' ? () => run('ungroup') : null;
+        : k === 'm' ? () => run('merge') : k === 's' ? () => run('split') : k === 'u' ? () => run('ungroup') : k === 'delete' || k === 'backspace' ? () => run('delete') : null;
       if (act) { e.preventDefault(); e.stopImmediatePropagation(); act(); }
     };
     function end() {

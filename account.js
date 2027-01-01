@@ -107,7 +107,7 @@ export const Account = (() => {
     $('mfa-s').textContent = on ? 'On. This device is verified' : c.url ? 'On. This device is not verified yet' : 'Connect first';
     $('mfa-out').hidden = !on; $('dforget').disabled = !c.url;
     $('rtstatus-t').textContent = { off: rtUrl ? 'Set up, not connected' : 'Not set up', connecting: 'Connecting…', live: 'Live: changes arrive instantly' }[rtState];
-    if (on) Sync.call('rtinfo').then((i) => { rtUrl = i.url || ''; rtPassword = !!i.hasPassword; $('rturl').value = rtUrl; syncSame(); }).catch(() => {});
+    if (on) Sync.call('rtinfo').then((i) => { rtUrl = i.url || ''; rtPassword = !!i.hasPassword; $('rturl').value = rtUrl; syncSame(); }).catch((e) => Log.warn(`Could not read the realtime settings, so the fields may be out of date: ${e.message}`, 'realtime'));
   }
   function syncSame() {
     const same = $('rtsame').checked, i = $('rtsecret');
@@ -155,7 +155,7 @@ export const Account = (() => {
   function setLive(value) {
     if (rtState === value) return;
     if (value === 'live') Log.info('Realtime push connected', 'realtime');
-    else if (rtState === 'live') Log.warn('Realtime push disconnected', 'realtime');
+    else if (rtState === 'live') Log.warn('Instant updates disconnected. Changes from other devices now arrive at the slower, regular sync.', 'realtime');
     rtState = value; Sync.hooks.live = value === 'live'; render();
   }
   async function startRealtime() {

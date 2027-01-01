@@ -19,3 +19,6 @@
 #nav #objList .obj.off:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
 #nav #objList .obj.off canvas { opacity: .45; filter: grayscale(1); }
 #nav #objList .obj.off .obj-text > span { color: var(--dim); }
+
+/* Delete takes the ink with it; Ungroup beside it does not. */
+.rrow[data-tab="objects"] button.danger { color: #e5675f; }

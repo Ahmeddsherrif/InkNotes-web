@@ -53,36 +53,47 @@ function joinLines(lists, unit, k) {
 // A written list: one group for each line. Dots, crosses and dashes join the nearest line.
 export function rows(strokes, k) {
   if (!strokes.length) return [];
-  const parts = strokes.map((s) => ({ s, b: Ink.bounds(s) }));
-  const heights = parts.map((p) => p.b.y1 - p.b.y0).filter((h) => h > 6).sort((a, b) => a - b);
-  const unit = Math.max(18, Math.min(80, heights[Math.floor(heights.length / 2)] || 30));
-  const lines = [], small = [], tall = [];
-  for (const p of parts.sort((a, b) => (a.b.y0 + a.b.y1) - (b.b.y0 + b.b.y1))) {
-    const h = p.b.y1 - p.b.y0;
-    if (h < unit * 0.4) { small.push(p); continue; }
-    // A stroke several lines high is a drawing: it must not pull those lines together.
-    if (h > unit * 2.8) { tall.push(p.s); continue; }
-    const line = lines.find((l) => Math.min(l.y1, p.b.y1) - Math.max(l.y0, p.b.y0) > Math.min(h, l.y1 - l.y0) * 0.45 / k);
-    if (!line) lines.push({ list: [p], y0: p.b.y0, y1: p.b.y1 });
-    else { line.list.push(p); line.y0 = Math.min(line.y0, p.b.y0); line.y1 = Math.max(line.y1, p.b.y1); }
-  }
-  // A wide gap along a line starts another object (columns, side notes).
-  const segments = lines.flatMap((l) => {
-    const out = [];
-    for (const p of l.list.sort((a, b) => a.b.x0 - b.b.x0)) {
-      const last = out[out.length - 1];
-      if (last && p.b.x0 - last.b.x1 <= unit * 2.5 * k) {
-        last.list.push(p.s);
-        last.b = { x0: last.b.x0, y0: Math.min(last.b.y0, p.b.y0), x1: Math.max(last.b.x1, p.b.x1), y1: Math.max(last.b.y1, p.b.y1) };
-      } else out.push({ list: [p.s], b: { ...p.b } });
+  const parts = strokes.map((s) => ({ s, b: Ink.bounds(s) })), height = (b) => b.y1 - b.y0;
+  // The upper quartile, not the median: joined and broken writing is full of tiny strokes.
+  const heights = parts.map((p) => height(p.b)).filter((h) => h > 6).sort((a, b) => a - b);
+  const unit = Math.max(24, Math.min(90, heights[Math.floor(heights.length * 0.75)] || 30));
+  const overlapY = (a, b) => Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+  const sameLine = (a, b) => overlapY(a, b) > Math.min(height(a), height(b)) * 0.4 / k;
+  const together = (a, b) => sameLine(a, b) && gaps(a, b)[0] <= unit * 2.2 * k;
+  const add = (g, other) => { g.list.push(...other.list); g.b = join([g.b, other.b]); };
+  // Joins segments until nothing changes, so no two pieces of one line stay apart or on top of each other.
+  const settle = (list) => {
+    for (let again = true; again;) {
+      again = false;
+      for (let x = 0; x < list.length; x++) for (let y = list.length - 1; y > x; y--) {
+        if (!together(list[x].b, list[y].b)) continue;
+        add(list[x], list[y]); list.splice(y, 1); again = true;
+      }
     }
-    return out;
-  });
-  for (const p of small) {
-    const far = (g) => Math.hypot(...gaps(p.b, g.b)), near = [...segments].sort((a, b) => far(a) - far(b))[0];
-    if (near && far(near) <= unit * 1.2 * k) near.list.push(p.s); else segments.push({ list: [p.s], b: p.b });
+    return list;
+  };
+  const segments = [], small = [], tall = [];
+  for (const p of parts) {
+    const g = { list: [p.s], b: { ...p.b } };
+    (height(p.b) < unit * 0.35 ? small : height(p.b) > unit * 1.8 ? tall : segments).push(g);
   }
-  return [...segments.map((g) => ({ strokes: g.list })), ...cluster(tall, k)];
+  settle(segments);
+  // A tall stroke is a letter (f, l, t, alef) when it touches one line, and a drawing when it spans several.
+  const drawings = [];
+  for (const g of tall) {
+    const touched = segments.filter((l) => overlapY(g.b, l.b) > height(l.b) * 0.4 && gaps(g.b, l.b)[0] <= unit * 1.2 * k);
+    if (touched.some((a) => touched.some((b) => !sameLine(a.b, b.b)))) { drawings.push(...g.list); continue; }
+    for (const other of touched) { add(g, other); segments.splice(segments.indexOf(other), 1); }
+    segments.push(g);
+  }
+  settle(segments);
+  const loners = [];
+  for (const g of small) {
+    let near = null, far = unit * 1.2 * k;
+    for (const l of segments) { const d = Math.hypot(...gaps(g.b, l.b)); if (d <= far) { far = d; near = l; } }
+    if (near) add(near, g); else loners.push(g);
+  }
+  return [...settle([...segments, ...loners]).map((g) => ({ strokes: g.list })), ...cluster(drawings, k)];
 }
 // Top to bottom, then left to right.
 export function inOrder(groups) {

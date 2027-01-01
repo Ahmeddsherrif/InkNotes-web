@@ -1291,6 +1291,7 @@ export const Ink = (() => {
     get canUndo() { return undo.length > 0; },
     get canRedo() { return redo.length > 0; },
     get selected() { return selection.length; },
+    get selectedItems() { return selection; },
     get busy() { return !!action; },
     // Copies whole objects, set slightly aside, as one undo step.
     copyObjects(ids, by = 24) {
@@ -1395,6 +1396,13 @@ export const Ink = (() => {
     // Several objects as one undo step; their ink stays.
     dropObjects(ids) {
       const del = page.items.filter((s) => ids.includes(s.id));
+      if (!del.length) return;
+      page.items = page.items.filter((s) => !del.includes(s)); selection = []; const op = { del }; commit(op); invalidate(); hooks.state(); deleted('object', op);
+    },
+    // The objects and their ink, as one undo step. A sheet row with nothing else in it goes too.
+    deleteObjects(ids) {
+      const rows = new Set(Model.spareRows(page.items, ids));
+      const del = page.items.filter((s) => ids.includes(s.id) || ids.includes(s.o) || rows.has(s));
       if (!del.length) return;
       page.items = page.items.filter((s) => !del.includes(s)); selection = []; const op = { del }; commit(op); invalidate(); hooks.state(); deleted('object', op);
     },

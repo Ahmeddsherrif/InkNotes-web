@@ -49,7 +49,8 @@ export function createRows({ host, change, show, rename, duplicate, refresh, mov
       pin: () => { change(obj, { pin: obj.pin ? 0 : 1 }); refresh(true); },
       move: (r) => host.move(moving(obj), r.left, r.bottom),
       copy: () => duplicate(obj),
-      trash: { title: 'Remove object (ink stays)', run: () => { host.drop(obj.id); refresh(true); } }
+      unlink: { title: 'Ungroup (keep ink)', run: () => { host.drop(obj.id); refresh(true); } },
+      trash: { title: 'Delete object and ink', run: () => { host.destroy([obj.id]); refresh(true); } }
     });
     const node = el('div', { className: 'obj' + (selected.has(obj.id) || (obj.hide && obj.id === activeId()) ? ' sel' : '') + (chosen.has(obj.id) ? ' picked' : ''), tabIndex: 0 },
       cached(obj.id, strokes),

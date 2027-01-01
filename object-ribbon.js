@@ -16,6 +16,7 @@ export function createRibbon({ host, actions, objects, picked, listed, close }) 
     merge: '<path d="M4 5h6v6H4zM14 13h6v6h-6zM10 8h7v5M7 11v5h7"/>',
     split: '<path d="M12 3v18M4 7h4v10H4zM16 7h4v10h-4z"/>',
     ungroup: '<path d="M4 4h6v6H4zM14 14h6v6h-6z" stroke-dasharray="2.5 2.5"/><path d="M14 10l5-5M5 19l5-5"/>',
+    delete: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/>',
     add: '<path d="M12 5v14M5 12h14"/>',
     left: '<path d="M4 4v16"/><rect x="7" y="6" width="13" height="4" rx="1"/><rect x="7" y="14" width="8" height="4" rx="1"/>',
     center: '<path d="M12 3v3M12 10v4M12 18v3"/><rect x="4" y="6" width="16" height="4" rx="1"/><rect x="7" y="14" width="10" height="4" rx="1"/>',
@@ -46,8 +47,8 @@ export function createRibbon({ host, actions, objects, picked, listed, close }) 
       const ids = new Set(picked()); actions.hide((o) => !ids.has(o.id));
     };
     // Everything sits in one flat row; each group is named so it can be found at a glance.
-    const edits = [['merge', 'Merge', 'Join the picked boxes (M)'], ['split', 'Split', 'Break the picked boxes apart (S)'], ['ungroup', 'Ungroup', 'Remove the object, keep its ink (Delete)']]
-      .map(([name, text, title]) => act(text, title, () => Detect.edit(name, [...picked()]), { icon: name }));
+    const edits = [['merge', 'Merge', 'Join the picked boxes (M)'], ['split', 'Split', 'Break the picked boxes apart (S)'], ['ungroup', 'Ungroup', 'Remove the object, keep its ink (U)'], ['delete', 'Delete', 'Delete the object and its ink (Delete)']]
+      .map(([name, text, title]) => act(text, title, () => Detect.edit(name, [...picked()]), { icon: name, className: name === 'delete' ? 'danger' : '' }));
     const named = (label, ...kids) => seg(label, el('small', { className: 'obj-cap', textContent: label }), ...kids);
     // The same two tools as on the Draw tab; data-tool keeps both sets highlighted together.
     const tool = (name, text, title) => {

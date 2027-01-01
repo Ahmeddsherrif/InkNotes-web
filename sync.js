@@ -1,5 +1,6 @@
 import { Store } from './store.js';
 import { Log } from './log.js';
+import { Health } from './health.js';
 import { Ink } from './ink.js';
 // Apps Script sync: passcode + e-mailed code, a field-by-field queue that survives offline, newest edit wins.
 export const Sync = (() => {
@@ -139,6 +140,7 @@ export const Sync = (() => {
       traffic.up += bytes(body); traffic.down += bytes(text);
     } catch (e) { net = null; Log.warn(`[API] ${action} did not reach Apps Script after ${Date.now() - began} ms: ${e.name}`, 'api'); throw new Error('Network error. Check your connection and the web app link.'); }
     let data;
+    if (Date.now() - began > 10000) Log.warn(`[API] ${action} was slow: ${((Date.now() - began) / 1000).toFixed(1)} s. The connection or Apps Script is struggling.`, 'api');
     try { data = JSON.parse(text); } catch { Log.error(`[API] ${action} failed: Apps Script returned a web page`, 'api'); throw new Error('Apps Script returned a web page. Use the /exec link and set access to "Anyone".'); }
     if (data.mfa && c.tok) { Log.warn('[API] The sign-in expired: an e-mail code is needed again', 'auth'); await saveConnection({ tok: '' }); hooks.lock?.(); }
     if (data.error) { if (action !== 'presence') Log.error(`[API] ${action} was refused: ${data.error}`, 'api'); throw new Error(data.error); }
@@ -483,12 +485,14 @@ export const Sync = (() => {
       if (!halted()) dropJobs((j) => j.status !== 'done');
       if (!halted()) { lastAt = last; localStorage.setItem('inknotes.lastSync', String(last)); }
       status(halted() ? 'Sync' : 'Synced');
+      Health.clear('sync');
       Log.debug(`[Run] Sync check finished · ${Date.now() - started} ms`, 'sync', 'ping');
     }).catch((e) => {
       // Backs off to 5 minutes while Drive is unreachable; coming back online or to the app retries at once.
       console.warn('Sync failed:', e);
       Log.error(`[Run] Sync failed (attempt ${failures + 1}): ${e.message}`, 'sync', 'sync');
       problem = e.message;
+      Health.set('sync', 'Sync is failing', `${e.message} Changes stay on this device until a sync succeeds.`, 'Check the connection and Settings; the app retries by itself.', 'sync');
       for (const j of jobs) if (j.status === 'active') Object.assign(j, { status: 'failed', error: e.message });
       record({ text: e.message, error: true });
       retryAt = Date.now() + Math.min(300000, 5000 * 2 ** failures++);
@@ -558,8 +562,18 @@ export const Sync = (() => {
     if (paused && resumeAt) resumeTimer = setTimeout(() => setPaused(false), Math.max(0, resumeAt - Date.now()));
     await host.serial(() => trackTree(tree));
     addEventListener('online', () => { failures = retryAt = 0; run(); });
-    addEventListener('online', () => Log.info('Back online', 'sync', 'sync'));
-    addEventListener('offline', () => Log.warn('Went offline: changes are queued on this device', 'sync', 'sync'));
+    // Conditions that raise no event are looked at every 30 seconds.
+    let waitingSince = 0;
+    const watch = async () => {
+      Health.toggle('paused', paused, 'Sync is paused', 'Changes on this device are not sent, and other devices’ changes are not received.', 'Resume sync when ready.', 'sync');
+      Health.toggle('signin', !!conn?.url && !conn.tok, 'Sign-in needed', 'Nothing syncs until you sign in again.', 'Open Settings and enter the e-mail code.', 'auth');
+      const count = conn?.tok ? Object.keys(await get('dirty', {})).length + (await Store.keys()).filter((k) => k.startsWith('dirty:')).length : 0;
+      waitingSince = count ? waitingSince || Date.now() : 0;
+      Health.toggle('backlog', !!count && Date.now() - waitingSince > 10 * 60000, 'Changes have waited more than 10 minutes to sync', 'Other devices do not have your latest work.', 'Open the sync center and sync now.', 'sync');
+    };
+    const check = () => watch().catch((e) => Log.fail('Sync health check failed', e, 'sync'));
+    setInterval(check, 30000);
+    check();
     addEventListener('online', () => status('Sync'));
     addEventListener('offline', () => status('Offline'));
     addEventListener('focus', back);

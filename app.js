@@ -6,6 +6,7 @@ import { createPens } from './pens.js';
 import { createQuick } from './quick.js';
 import { AppUpdate } from './update.js';
 import { Log } from './log.js';
+import { Health } from './health.js';
 import { Store } from './store.js';
 import { Inbox } from './inbox.js';
 import { Bus } from './events.js';
@@ -43,7 +44,7 @@ import { Detect } from './detect.js';
 (async () => {
   const $ = (id) => document.getElementById(id);
   AppUpdate.init(() => flush());
-  if (!window.desktop && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => Log.warn(`Offline copy not installed: ${e.message}`, 'app'));
+  if (!window.desktop && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => Log.warn(`The offline copy was not installed: ${e.message}. The app may not open without a connection.`, 'app'));
   const uid = Model.uid;
   const COLORS = Look.COLORS;
   const INK = ['#1b1b1f', '#ffffff', '#d62839', '#e8711a', '#f2c200', '#1b8a4b', '#1d6fd1', '#8a2be2', '#c7a6f0', '#755200', '#b84a0a', '#ff0066', '#ff66e0', '#ff52ac', '#74bfff', '#00749c', '#00506b', '#2f6000', '#cacaca', '#849398', 'rainbow'];
@@ -75,9 +76,18 @@ import { Detect } from './detect.js';
   // ---- saving ----
   let dirty = null, timer = 0, chain = Promise.resolve(), openId = null, editing = null;
   let quick = null, capturing = false, started = false;
-  const report = (e) => { Log.error('Saving failed: ' + (e?.stack || e), 'storage'); ask('Saving failed: ' + (e?.message || e) + '. Export a backup now.', null); };
+  const report = (e) => { Log.fail('Saving failed', e, 'storage'); Health.set('save', 'A save failed', e?.message || String(e), 'Export a backup now, then reload the app.', 'storage'); ask('Saving failed: ' + (e?.message || e) + '. Export a backup now.', null); };
   // Every storage job runs in turn, so a save and a sync never overwrite each other.
-  const serial = (job) => { const done = chain.then(job); chain = done.catch(report); return done; };
+  const serial = (job) => {
+    const done = chain.then(async () => {
+      const began = Date.now();
+      try { return await job(); } finally {
+        if (Date.now() - began > 5000) Log.warn(`A storage task took ${((Date.now() - began) / 1000).toFixed(1)} s. Saving may lag behind your writing.`, 'storage');
+      }
+    });
+    chain = done.catch(report);
+    return done;
+  };
   // Much faster than a JSON round trip: ink points are plain numbers, so a slice copies them.
   const copyPage = (data) => ({ ...data, items: data.items.map((s) => (s.p ? { ...s, p: s.p.slice() } : JSON.parse(JSON.stringify(s)))) });
   let since = 0; // oldest unsaved change
@@ -739,7 +749,8 @@ import { Detect } from './detect.js';
     const kind = pickKind, ids = bulk(); if (!ids.length) return;
     if (kind === 'object') return menu(x, y, [[word(kind, ids.length)], ...ObjectPanel.bulkItems(ids, x, y),
       ['Selection'], ['Select all', () => selectAll(kind)], ['Clear selection', clearPicked, { key: 'Esc' }],
-      ['Danger'], [`Remove ${word(kind, ids.length)} (ink stays)`, () => trashItems(kind, ids), { key: 'Del', danger: true }]]);
+      ['Danger'], [`Ungroup ${word(kind, ids.length)} (keep ink)`, () => { clearPicked(); ObjectPanel.ungroup(ids); }],
+      [`Delete ${word(kind, ids.length)} and ink`, () => trashItems(kind, ids), { key: 'Del', danger: true }]]);
     const free = kind === 'page' ? ids.filter((id) => !inBasket(id)) : ids;
     const choose = (title, entries) => () => menu(x, y, [[title], ...entries]);
     const own = [];
@@ -1145,6 +1156,7 @@ import { Detect } from './detect.js';
       paintPicked();
     },
     dropMany: (ids) => { Ink.dropObjects(ids); Sheet.reload(); },
+    destroy: (ids) => { Ink.deleteObjects(ids); saveTree(); Sheet.reload(); },
     page: () => (openId ? Ink.page : null), pageId: () => openId, ask: (...args) => ask(...args),
     uid, add: (records) => { Ink.addItems(records); saveTree(); Sheet.reload(); }, deliver: (blob, name) => deliver(blob, name),
     save: (obj) => { Ink.putObject(obj); Sheet.reload(); },

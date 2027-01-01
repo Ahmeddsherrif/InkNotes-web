@@ -90,6 +90,7 @@ export const ListBar = (() => {
         commands.unselect && item('Unselect all', run(() => commands.unselect()), { icon: 'unselect' }),
         item('Hide all', run(() => hidden.set(visible.filter(can), true)), { icon: 'hide', off: !visible.some((i) => can(i) && !hidden.has(i)) }),
         item(gone ? `Show all (${gone} hidden)` : 'Show all', run(() => hidden.set(items, false)), { icon: 'show', off: !gone }),
+        commands.unlink && item(`Ungroup all (${n}), keep ink`, () => { const list = ids(); shutMenu(); commands.unlink(list); }, { icon: 'ungroup', off: !n }),
         commands.remove && item(`Delete all (${n})…`, () => { const list = ids(); shutMenu(); commands.remove(list); }, { icon: 'trash', danger: true, off: !n }));
     }
     function draw() {

@@ -1,5 +1,6 @@
 import { Bus } from './events.js';
 import { Log } from './log.js';
+import { Health } from './health.js';
 import { Sync } from './sync.js';
 import { Ink } from './ink.js';
 import { Inbox } from './inbox.js';
@@ -186,7 +187,7 @@ async function copyLogEntry(entry){
   try{await desk.clipWrite({text:formatLogs([entry],'log')});toast('Log entry copied',true)}
   catch(e){toast('Could not copy log entry: '+e.message)}}
 function logRows(entry,index,visible){
-  const date=new Date(entry.time),expanded=LOGS.expanded.has(entry.id),flat=entry.message.replace(/\s+/g,' ');
+  const date=new Date(entry.time),expanded=LOGS.expanded.has(entry.id),flat=entry.message.split('\n')[0].replace(/\s+/g,' ');
   const preview=flat.length>400?flat.slice(0,400)+'…':flat;
   const toggle=()=>{expanded?LOGS.expanded.delete(entry.id):LOGS.expanded.add(entry.id);LOGS.follow=false;syncFollow();renderLogs()};
   const cat=logCat(entry),picked=LOGS.sel.has(entry.id);
@@ -252,7 +253,7 @@ function renderLogs(){
   let regexError='';
   if(search.startsWith('/'))try{new RegExp(search.slice(1,search.lastIndexOf('/')<1?search.length:search.lastIndexOf('/')))}catch(e){regexError=e.message}
   const errors=LOGS.entries.filter(entry=>entry.level==='ERROR').length;
-  $('#logs-status').textContent=regexError?`Invalid regex: ${regexError}`:`${errors} error${errors===1?'':'s'}`;
+  $('#logs-status').textContent=regexError?`Invalid regex: ${regexError}`:`${errors} error${errors===1?'':'s'} · ${Health.list().length} active warning${Health.list().length===1?'':'s'}`;
   $('#logs-status').classList.toggle('has-errors',!!errors||!!regexError);
   $('#logs-dot').classList.toggle('bad',!!errors||!!regexError);
   const days=Log.retention;
@@ -365,6 +366,7 @@ const clearLogs=async()=>{
   try{const result=await desk.clearLogs();LOGS.entries=[];LOGS.truncated=false;renderLogs();toast(`Cleared ${result.removed} log file${result.removed===1?'':'s'}`,true)}
   catch(e){toast('Could not clear logs: '+e.message)}};
 $('#logs-clear').onclick=clearLogs;$('#logs-trash').onclick=clearLogs;
+Bus.on('health',()=>{if(!$('#logs').hidden)renderLogs()});
 let logDue=0;Bus.on('log',()=>{if(logDue||$('#logs').hidden||!LOGS.follow)return;logDue=setTimeout(()=>{logDue=0;loadLogs()},LOGS.limit>10000?15000:500)});   // one reload for a burst of lines
 
 /* ---------- Settings dialog ---------- */

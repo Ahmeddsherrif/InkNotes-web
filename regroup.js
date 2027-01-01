@@ -80,6 +80,11 @@ export const commands = {
     commit(page, { set, add });
     return { label: 'Split objects', ids: [...groups.map((g) => g.obj.id), ...add.map((o) => o.id)] };
   },
+  delete(page, groups) {
+    if (!groups.length) return null;
+    Ink.deleteObjects(groups.map((g) => g.obj.id));
+    return { label: 'Deleted objects', ids: [] };
+  },
   ungroup(page, groups) {
     if (!groups.length) return null;
     commit(page, { set: groups.flatMap((g) => g.strokes.map((s) => [s, s.o, undefined])), gone: groups.map((g) => g.obj) });

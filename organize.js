@@ -286,7 +286,7 @@ export const Organize = (() => {
   }
 
   const guard = (job) => async () => {
-    try { await job(); } catch (e) { Log.error('Workbook: ' + (e?.stack || e), 'export'); host.ask('Workbook: ' + (e?.message || e), null); }
+    try { await job(); } catch (e) { Log.fail('Workbook export failed', e, 'export'); host.ask('Workbook: ' + (e?.message || e), null); }
   };
   const exportBook = guard(async () => {
     await host.flush();

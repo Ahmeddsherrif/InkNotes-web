@@ -18,7 +18,7 @@ export function createTransfer(ctx) {
     if (!pages.length) return ctx.ask('There are no pages to export.', null);
     const name = ids ? `InkNotes ${pages.length} pages` : scope === 'page' ? ctx.curPage().title : scope === 'section' ? ctx.curSection().name : ctx.curBook().name;
     try { await Pdf.save(pages, name.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() || 'InkNotes'); }
-    catch (e) { Log.error('PDF export failed: ' + (e?.message || e), 'export'); ctx.ask('PDF export failed: ' + (e?.message || e), null); }
+    catch (e) { Log.fail('PDF export failed', e, 'export'); ctx.ask('PDF export failed: ' + (e?.message || e), null); }
   }
   const exportPng = async () => { if (Ink.page) deliver(await Ink.exportPNG(), `${ctx.curPage().title.replace(/[^\p{L}\p{N} ._-]/gu, '') || 'page'}.png`); };
 
@@ -28,7 +28,7 @@ export function createTransfer(ctx) {
     const file = new File([blob], name, { type: blob.type });
     // On iPad the share sheet is the reliable way out of a Home Screen web app.
     if (!window.desktop && /iP(ad|hone)|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 && navigator.canShare?.({ files: [file] })) {
-      if (await ctx.ask(`${name} is ready.`, null)) await navigator.share({ files: [file] }).catch(() => {});
+      if (await ctx.ask(`${name} is ready.`, null)) await navigator.share({ files: [file] }).catch((e) => { if (e.name !== 'AbortError') Log.warn(`Could not share ${name}: ${e.message}`, 'export'); });
       return;
     }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
@@ -51,7 +51,7 @@ export function createTransfer(ctx) {
       Log.warn(`Restoring backup: all notes are replaced by ${file.name}`, 'backup', 'audit');
       await Store.replaceAll([['tree', data.tree], ...Object.entries(data.pages).filter(([, v]) => v).map(([k, v]) => ['page:' + k, v])]);
       location.reload();
-    } catch (err) { Log.error('Import failed: ' + err.message, 'backup'); ctx.ask('Import failed: ' + err.message, null); }
+    } catch (err) { Log.fail('Backup import failed', err, 'backup'); ctx.ask('Import failed: ' + err.message, null); }
   };
   window.desktop?.onSaved((text) => ctx.ask(text, null));
 

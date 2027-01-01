@@ -17,7 +17,7 @@ export const OneNote = (() => {
   }
   async function guard(job) {
     if (!window.onenote) return host.ask('OneNote export and import need the Windows desktop app with OneNote installed.', null);
-    try { await job(); } catch (e) { Log.error('OneNote failed: ' + (e?.message || e), 'onenote'); host.ask('OneNote: ' + (e?.message || e), null); }
+    try { await job(); } catch (e) { Log.fail('OneNote failed', e, 'onenote'); host.ask('OneNote: ' + (e?.message || e), null); }
   }
   // scope: 'page' | 'section' | 'book' | 'all'
   // What lives outside a page's items: its labels and pin, and the colours and descriptions of

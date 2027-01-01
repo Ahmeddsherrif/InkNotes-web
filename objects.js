@@ -45,7 +45,7 @@ export const ObjectPanel = (() => {
     Ctx.show(x, y, [[obj.name || 'Object'], ['Clarify (GTD)…', () => GTD.clarifyIds([obj.id])], ['Show on page', () => show(obj, true)], ['Select', () => host.select(obj.id)], ['Show only this', () => actions.only(obj)], [obj.hide ? 'Show' : 'Hide', () => change(obj, { hide: obj.hide ? 0 : 1 })], ['Show all', () => actions.hide(() => false)], ['Rename', () => rename(obj)], ['Move to…', () => host.move(moving(obj), x, y)], ['Export object', () => actions.exportObjects([obj.id])], ['Category…', () => pickCategory(obj)], ['Labels…', () => pickLabels(obj)],
       ['Colour'], { colors: Object.values(COLOURS), current: COLOURS[obj.label], pick: (hex) => change(obj, { label: Object.keys(COLOURS).find((n) => COLOURS[n] === hex) }) },
       obj.label ? ['No colour', () => change(obj, { label: '' })] : null,
-      ['Danger'], ['Remove object (ink stays)', () => host.drop(obj.id), { danger: true }]]);
+      ['Remove'], ['Ungroup (keep ink)', () => actions.ungroup(moving(obj))], ['Delete object and ink', () => actions.destroy(moving(obj)), { danger: true }]]);
   }
   // The page's selection is the one the list highlights, whichever side it was made on.
   function sync() {
@@ -117,7 +117,8 @@ export const ObjectPanel = (() => {
       commands: {
         select: (ids) => { host.clearPicked(); ids.forEach((id) => host.select(id)); },
         unselect: () => { host.clearPicked(); host.show([]); },
-        remove: async (ids) => { if (await host.ask(`Remove ${ids.length} object${ids.length === 1 ? '' : 's'}? The ink stays on the page.`, null)) { host.clearPicked(); actions.remove(ids); } },
+        unlink: (ids) => { host.clearPicked(); actions.ungroup(ids); },
+        remove: async (ids) => { if (await host.ask(`Delete ${ids.length} object${ids.length === 1 ? '' : 's'} and their ink?`, null)) { host.clearPicked(); actions.destroy(ids); } },
         // hidden objects leave the page, and stay listed (faded) so they can be shown again
         hidden: { listed: true, has: (r) => !!r.obj.hide, set: (list, on) => host.saveMany(list.map((r) => ({ ...r.obj, hide: on ? 1 : 0 }))) }
       }
@@ -133,5 +134,5 @@ export const ObjectPanel = (() => {
   }
   // Listed under the top bar's import and export button: the picked objects, or all of them.
   const transfer = () => [['Import objects…', () => actions.picker.click()], ['Export objects', () => actions.exportObjects(picked().size ? [...picked()] : objects().map((r) => r.obj.id))]];
-  return { init, transfer, refresh, thumb, picture, menu, tally: () => panel?.tally(), bulkItems: (...a) => actions.bulkItems(...a), remove: (ids) => actions.remove(ids), get active() { return active; }, reveal: (force) => { if (host && (force || wanted())) setOpen(true); }, get isOpen() { return open; } };
+  return { init, transfer, refresh, thumb, picture, menu, tally: () => panel?.tally(), bulkItems: (...a) => actions.bulkItems(...a), remove: (ids) => actions.destroy(ids), ungroup: (ids) => actions.ungroup(ids), get active() { return active; }, reveal: (force) => { if (host && (force || wanted())) setOpen(true); }, get isOpen() { return open; } };
 })();

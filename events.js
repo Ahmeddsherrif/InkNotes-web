@@ -10,7 +10,7 @@ export const Bus = (() => {
   }
   // One failing listener never stops the others.
   function emit(name, data) {
-    for (const fn of [...(subs.get(name) || [])]) try { fn(data); } catch (e) { console.error(e); }
+    for (const fn of [...(subs.get(name) || [])]) try { fn(data); } catch (e) { console.error(`A "${name}" event handler failed`, e); }
   }
   // Runs fn once on the next frame, however many times it is asked.
   function coalesce(fn) {

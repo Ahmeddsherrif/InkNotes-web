@@ -377,3 +377,12 @@ dialog.up-pop { width: min(440px, 92vw); max-height: 85vh; overflow-y: auto; }
 .up-status { margin-top: 14px; font-size: 12px; }
 .up-pop footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .up-pop footer button { padding: 9px 18px; }
+
+/* Active warnings */
+.health-chip, .health-panel { position: fixed; left: calc(12px + env(safe-area-inset-left, 0px)); z-index: 2000; font: 13px/1.4 system-ui, sans-serif; color: #3d2a00; background: #ffe7a8; border: 1px solid #d39b00; box-shadow: 0 4px 14px rgb(0 0 0 / .2); }
+.health-chip { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); padding: 6px 12px; border-radius: 99px; cursor: pointer; }
+.health-panel { bottom: calc(52px + env(safe-area-inset-bottom, 0px)); width: min(340px, calc(100vw - 24px)); max-height: 60vh; overflow: auto; padding: 4px 12px; border-radius: 10px; }
+.health-panel section { padding: 8px 0; }
+.health-panel section + section { border-top: 1px solid #d39b00; }
+.health-panel p { margin: 4px 0 0; }
+.health-chip[hidden], .health-panel[hidden] { display: none; }

@@ -53,6 +53,7 @@ export let Icons;
     help: '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3v.5"/>',
     sync: '<path d="M20 8a8 8 0 0 0-14-2L4 9m0-5v5h5M4 16a8 8 0 0 0 14 2l2-3m0 5v-5h-5"/>',
     folder: '<path d="M3 6h7l2 3h9v10H3z"/>',
+    ungroup: '<path d="M4 4h7v7H4zM13 13h7v7h-7z" stroke-dasharray="2.5 2.5"/><path d="M14 10l5-5M5 19l5-5"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/>',
     tag: '<path d="M3 12V4h8l10 10-7 7z"/><path d="M8 8.5h.01" stroke-width="3"/>',
     pin: '<path d="M9 3h6l-1 6 4 4v2H6v-2l4-4zM12 15v6"/>',

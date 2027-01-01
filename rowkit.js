@@ -9,12 +9,13 @@ export const RowKit = (() => {
     return b;
   }
   // Pin, move, duplicate, trash: the same order and look on every row. Leave a handler out to hide its button.
-  function tray({ noun, pinned, pin, move, copy, trash }) {
+  function tray({ noun, pinned, pin, move, copy, unlink, trash }) {
     const bar = document.createElement('div'); bar.className = 'tray';
     bar.append(...[
       pin && button('pin', `${pinned ? 'Unpin' : 'Pin'} ${noun}`, pinned ? 'on' : '', pin),
       move && button('folder', `Move ${noun}`, '', move),
       copy && button('copy', `Duplicate ${noun}`, '', copy),
+      unlink && button('ungroup', unlink.title, '', unlink.run),
       trash && button('trash', trash.title, 'del', trash.run)
     ].filter(Boolean));
     return bar;
