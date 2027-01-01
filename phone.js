@@ -1,6 +1,12 @@
+import { View } from './view.js';
+import { Ink } from './ink.js';
+import { Account } from './account.js';
+import { Sync } from './sync.js';
+import { Library } from './library.js';
+import { Inbox } from './inbox.js';
 // iPhone layout, arranged like OneNote: Notebooks > Sections > Pages > page, each a full screen.
 // It only re-arranges what is already there: the lists, the canvas and the tool rows are the app's own.
-const PhoneUI = (() => {
+export const PhoneUI = (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
   const SVG = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -20,19 +26,19 @@ const PhoneUI = (() => {
     if (icon) b.innerHTML = SVG(ICON[icon]);
     return b;
   };
-  const onPage = () => document.body.classList.contains('nonav') || document.body.classList.contains('full');
+  const onPage = () => View.sidebarHidden;
   const picking = () => !!$('pickBar') && !$('pickBar').hidden;
   const textOf = (node) => node?.firstChild?.textContent || '';
 
   function go(next) {
     closeSheet();
-    if (next === 'page') return document.body.classList.add('nonav');
+    if (next === 'page') return View.hideSidebar();
     if (mode) done();
     screen = next;
-    document.body.classList.remove('nonav', 'full');
+    View.showSidebar();
     update();
   }
-  const tab = (name) => document.querySelector(`[data-rtab="${name}"]`).click();
+  const tab = (name) => View.setTab(name);
   // A tool row (drawing, or one of the app's other ribbon tabs) under the header, closed with Done.
   function tools(name) {
     closeSheet(); mode = name; go('page'); tab(name);
@@ -110,9 +116,9 @@ const PhoneUI = (() => {
   }
   function moreTools() {
     open([['Page'], ['Page options', () => document.querySelector('#pageList .item.sel')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))],
-      ['Templates', () => Library.open()], ['View and zoom', () => tools('view')],
-      ['Ink Notes'], ['Object tools', () => tools('objects')], ['Object list', () => { mode = null; tab('objects'); go('objects'); if ($('objs').classList.contains('shut')) $('objToggle').click(); }],
-      ['Sheet', () => tools('sheet')], ['Manager', () => tools('manager')],
+      ['Templates', () => tools('templates')], ['View and zoom', () => tools('view')],
+      ['Ink Notes'], ['Object tools', () => tools('objects')], ['GTD tools', () => tools('gtd')], ['Object list', () => { mode = null; tab('objects'); go('objects'); if ($('objs').classList.contains('shut')) $('objToggle').click(); }],
+      ['Table', () => tools('sheet')], ['Labels', () => tools('labels')], ['Categories', () => tools('categories')],
       ['App'], ['Sync center', () => Account.center()], ['All commands', () => $('more').click()]]);
   }
 
@@ -124,7 +130,7 @@ const PhoneUI = (() => {
     list.addEventListener('touchstart', (e) => {
       const hit = e.target.closest('.item.page');
       if (opened && hit !== opened) shut();
-      row = picking() || opened ? null : hit; dx = 0;
+      row = picking() || opened || document.body.classList.contains('sidemode') ? null : hit; dx = 0;
       from = { x: e.touches[0].clientX, y: e.touches[0].clientY, on: false };
     }, { passive: true });
     list.addEventListener('touchmove', (e) => {
@@ -146,7 +152,7 @@ const PhoneUI = (() => {
   function endSearch() { delete document.body.dataset.search; $('search').value = ''; $('search').blur(); $('menu').hidden = true; update(); }
   function showBasket() {
     endSearch();
-    document.querySelector('#bookList .item.inbox')?.click();
+    document.querySelector(`#bookList .item[data-id="${Inbox.BOOK}"]`)?.click();
     document.querySelector(`#tabs .item[data-id="${Inbox.SECTION}"]`)?.click();
     basket = true; go('pages');
   }
@@ -185,6 +191,8 @@ const PhoneUI = (() => {
   }
 
   return {
+    // The list screens, without leaving the tab that is open.
+    lists() { if (!document.body.classList.contains('ph')) return; closeSheet(); screen = 'books'; View.showSidebar(); update(); },
     ready(hooks) {
       api = hooks;
       if (!window.desktop && matchMedia('(max-width: 600px)').matches) build();

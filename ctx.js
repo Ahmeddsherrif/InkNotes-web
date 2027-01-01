@@ -1,5 +1,5 @@
 // Right-click menus: one renderer, and the menu for each place in the app.
-const Ctx = (() => {
+export const Ctx = (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, props) => Object.assign(document.createElement(tag), props);
   const close = () => { const m = $('menu'); m.hidden = true; if (m.parentElement !== document.body) document.body.append(m); };

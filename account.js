@@ -1,5 +1,7 @@
+import { Sync } from './sync.js';
+import { Log } from './log.js';
 // Sign-in with e-mail code, lock screen, connection settings, realtime push, connected devices and the sync center.
-const Account = (() => {
+export const Account = (() => {
   const $ = (id) => document.getElementById(id);
   const node = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
   let host = null, verified = false, busy = false, sending = false, expires = 0, ttl = 600, next = 0, tick = 0;

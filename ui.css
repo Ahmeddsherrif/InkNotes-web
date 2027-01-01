@@ -1,0 +1,25 @@
+/* Labels and categories, loaded last: change how they look here and every view follows. */
+/* Labels and categories look the same everywhere (meta.js): a category is a square mark, a label is a #. */
+.chips { display: flex; align-items: center; gap: 4px; margin-top: 4px; min-width: 0; overflow: hidden; }
+.chip { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 140px; font-style: normal; font-weight: 500; font-size: 11px; line-height: 16px; padding: 0 7px; border: 0; border-radius: 6px; white-space: nowrap; overflow: hidden; background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--text); }
+.chip.category::before, .meta-dot.category { background: var(--c); border-radius: 3px; }
+.chip.category::before { content: ''; flex: none; width: 7px; height: 7px; }
+.chip.label::before, .meta-dot.label::before { content: '#'; flex: none; font-weight: 700; color: var(--c); }
+.chip.more { flex: none; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--dim); }
+
+/* marks inside object cards */
+#sideObjs .side-obj .chips { margin: 0; padding-inline: 4px 28px; }
+#sideObjs .side-obj .chips .chip { padding-inline: 7px; }
+
+/* the labels and categories picker and sheet */
+.meta-row:hover { background: var(--hover); }
+.meta nav { padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.meta nav button { flex: 1; border-radius: 8px; }
+.meta footer button { min-height: 34px; padding: 0 14px; border-radius: 17px; background: color-mix(in srgb, var(--text) 9%, transparent); }
+.meta footer button.primary, .meta-add button.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; border-radius: 17px; padding-inline: 16px; }
+#manager .mgr-row .mgr-swatch.label::after { content: '#'; font-size: 15px; }
+#manager .mgr-row .mgr-swatch.category::after { content: ''; width: 11px; height: 11px; border-radius: 3px; background: var(--c); }
+#manager .mgr-chip { border-radius: 6px; padding: 1px 7px; font-size: 11px; line-height: 16px; background: color-mix(in srgb, var(--text) 8%, transparent); }
+
+/* a page card with marks keeps a row free under them for its quick actions (touch already has one) */
+@media not (pointer: coarse) { #nav .item.page.card:has(.chips):has(.tray) { padding-bottom: 36px; } }

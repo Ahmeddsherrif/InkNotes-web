@@ -1,0 +1,77 @@
+/* Search, filter, sort and group bar */
+.listbar { flex: none; display: flex; align-items: center; gap: 2px; height: 44px; box-sizing: border-box; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); }
+body.sidemode .listbar:not(.side-head), body:not(.sidemode) .side-head, .obj-head { display: none; }
+.lb-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; white-space: nowrap; overflow: hidden; }
+.lb-title b { font-size: 13px; font-weight: 600; }
+.lb-title small { font-size: 12px; color: var(--dim); }
+.lb-search { flex: 0 1 0; min-width: 0; display: flex; align-items: center; height: 30px; overflow: hidden; visibility: hidden; opacity: 0; border-radius: 9px; background: color-mix(in srgb, var(--text) 9%, transparent); }
+.lb-search input { flex: 1; min-width: 0; width: 100%; height: 100%; padding: 0 8px; border: 0; outline: 0; background: none; color: var(--text); font-size: 14px; }
+.lb-search input::-webkit-search-cancel-button { display: none; }
+.listbar.searching .lb-search { flex: 1 1 100%; visibility: visible; opacity: 1; }
+.listbar.searching .lb-title { flex: 0 0 0; opacity: 0; }
+.listbar.searching > button[title^="Search"] { display: none; }
+.listbar button { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--dim); }
+.listbar button:hover { background: var(--hover); color: var(--text); }
+.listbar button.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.listbar svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.listbar .lb-search button { width: 26px; height: 26px; }
+@media (min-width: 601px) { .listbar #objClose { display: none; } }
+@media (prefers-reduced-motion: no-preference) { .lb-search, .lb-title { transition: flex-basis .24s var(--slide), flex-grow .24s, opacity .18s; } }
+/* The sort, filter and hide menu: the sheet's drop-down (.xl-pop) in titled cards */
+.xl-pop.lb-menu { width: 304px; max-width: calc(100vw - 16px); gap: 8px; padding: 10px; border-radius: 16px; font-size: 13px; z-index: 900; }
+.lb-menu > * { flex: none; }
+.lb-menu header { display: flex; align-items: baseline; gap: 8px; padding: 0 2px 0 6px; }
+.lb-menu header strong { font-size: 15px; }
+.lb-menu header small { flex: 1; color: var(--dim); }
+.lb-menu header .xl-item { align-self: center; padding: 4px; }
+.lb-menu section { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--text) 3%, transparent); }
+.xl-pop.lb-menu h4 { margin: 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.lb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.xl-pop.lb-menu .xl-item { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 6px; border-radius: 8px; white-space: nowrap; }
+.xl-pop.lb-menu .xl-item.on { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.xl-pop.lb-menu .xl-item:disabled { opacity: .4; }
+.lb-grid .danger { grid-column: 1 / -1; justify-content: center; }
+.xl-pop .glyph { display: inline-flex; flex: none; width: 15px; height: 15px; }
+.xl-pop .glyph svg { width: 100%; height: 100%; }
+.lb-chips, .lb-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.lb-tabs { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.lb-menu .lb-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: none; color: var(--text); font-size: 12.5px; }
+.lb-menu .lb-chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.lb-menu .xl-list { min-height: 68px; max-height: 172px; flex: none; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.lb-menu .xl-row { min-height: 28px; }
+.xl-pop.lb-menu footer { margin-top: 0; }
+@media (pointer: coarse) { .xl-pop.lb-menu .xl-item, .lb-menu .xl-row, .lb-menu .lb-chip { min-height: 36px; } }
+.list-group { flex: none; margin: 0; padding: 10px 12px 4px; font-size: 12px; font-weight: 600; color: var(--dim); }
+
+/* Hover preview of an object */
+.preview-veil { position: fixed; inset: 0; z-index: 950; display: grid; place-items: center; pointer-events: none; background: #0006; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.preview-veil canvas, .obj-table .preview-veil canvas { width: min(720px, 80vw, 120vh); height: auto; max-width: none; max-height: none; background: #1f1e1d; border-radius: 18px; box-shadow: 0 24px 70px #000a; }
+
+/* Top bar, after iPadOS: flat icons on one centred row, groups parted by hairlines */
+.rrow .seg { display: flex; flex: none; align-items: center; gap: 4px; }
+.rrow .seg + .seg::before { content: ''; flex: none; width: 1px; height: 26px; margin: 0 10px; background: var(--line); }
+.rrow .seg button { display: flex; flex: none; align-items: center; justify-content: center; gap: 7px; height: 34px; min-width: 38px; padding: 0 10px; border: 0; border-radius: 8px; background: none; white-space: nowrap; }
+.rrow .seg button.ico-only { padding: 0; }
+.rrow .seg button svg { width: 21px; height: 21px; }
+
+/* Whole pens, so each colour band shows; the selected one sits a little higher */
+
+/* Unselected pens and eraser rest a shade darker; lifting and lighting up move together */
+
+/* Objects view: commands in the header, only the columns on the page */
+body.sheetview #objs, body.sheetview #objToggle, body.sheetview #selTools { display: none; }
+.rrow .seg button.on { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.rrow .seg button.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.rrow .seg input { width: 180px; height: 32px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: 9px; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); font-size: 14px; }
+.rrow .seg small { color: var(--dim); white-space: nowrap; font-size: 12px; }
+#sheet.dock { background: var(--col2); }
+#sheet.dock > div { padding: 8px 16px; }
+#sheet.dock table { width: 100%; }
+#sheet.dock th, #sheet.dock td { border: 0; border-bottom: 1px solid var(--line); padding: 8px 10px; }
+#sheet.dock thead { background: var(--col2); }
+#sheet.dock th { font-size: 12px; font-weight: 600; color: var(--dim); }
+#sheet.dock th button.col { border: 0; background: none; padding: 4px 6px; color: inherit; font: inherit; }
+#sheet.dock th button.col.on { color: var(--accent); }
+#sheet.dock tbody tr:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+#sheet.dock button.eye { border: 0; background: none; }
+

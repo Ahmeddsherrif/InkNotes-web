@@ -1,5 +1,5 @@
 // Bottom-left "Undo" toasts. run() may return false to say it could not undo yet, which keeps the toast.
-const Undo = (() => {
+export const Undo = (() => {
   let box;
   function show(text, run) {
     if (!box) { box = document.createElement('div'); box.id = 'undoBox'; box.setAttribute('role', 'status'); }

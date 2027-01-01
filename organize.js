@@ -1,12 +1,16 @@
+import { Meta } from './meta.js';
+import { Inbox } from './inbox.js';
+import { Log } from './log.js';
+import { Model } from './model.js';
 // Reorganise everything through an Excel workbook: names, order, grouping, labels, objects and template categories.
 // Rows are matched by ID. Nothing is ever deleted by an import, and a workbook with any problem changes nothing.
-const Organize = (() => {
+export const Organize = (() => {
   let host = null;
   const SHEETS = { // [header, width, editable]
-    Notebooks: [['ID', 20], ['Name', 34, 1], ['Order', 8, 1], ['Labels', 28, 1]],
-    Groups: [['ID', 20], ['Name', 34, 1], ['Notebook ID', 20, 1], ['Parent group ID', 20, 1], ['Order', 8, 1], ['Path (info)', 50], ['Labels', 28, 1]],
-    Sections: [['ID', 20], ['Name', 34, 1], ['Notebook ID', 20, 1], ['Group ID', 20, 1], ['Order', 8, 1], ['Colour', 11, 1], ['Path (info)', 50], ['Pages (info)', 13], ['Labels', 28, 1]],
-    Pages: [['ID', 20], ['Title', 40, 1], ['Section ID', 20, 1], ['Order', 8, 1], ['Labels', 28, 1], ['Pinned', 9, 1], ['Path (info)', 50], ['Created (info)', 18], ['Typed text (info)', 60], ['Objects (info)', 30], ['Handwritten strokes (info)', 27]],
+    Notebooks: [['ID', 20], ['Name', 34, 1], ['Order', 8, 1], ['Labels', 28, 1], ['Category', 22, 1]],
+    Groups: [['ID', 20], ['Name', 34, 1], ['Notebook ID', 20, 1], ['Parent group ID', 20, 1], ['Order', 8, 1], ['Path (info)', 50], ['Labels', 28, 1], ['Category', 22, 1]],
+    Sections: [['ID', 20], ['Name', 34, 1], ['Notebook ID', 20, 1], ['Group ID', 20, 1], ['Order', 8, 1], ['Colour', 11, 1], ['Path (info)', 50], ['Pages (info)', 13], ['Labels', 28, 1], ['Category', 22, 1]],
+    Pages: [['ID', 20], ['Title', 40, 1], ['Section ID', 20, 1], ['Order', 8, 1], ['Labels', 28, 1], ['Pinned', 9, 1], ['Path (info)', 50], ['Created (info)', 18], ['Typed text (info)', 60], ['Objects (info)', 30], ['Handwritten strokes (info)', 27], ['Category', 22, 1]],
     Objects: [['ID', 20], ['Name', 34, 1], ['Category', 22, 1], ['Labels', 30, 1], ['Colour', 14, 1], ['Page ID (info)', 20], ['Page path (info)', 50]],
     Templates: [['ID', 20], ['Name', 34, 1], ['Category', 24, 1], ['Favourite', 11, 1], ['Paper (info)', 22], ['Typed text (info)', 50], ['Handwritten strokes (info)', 27]]
   };
@@ -18,7 +22,7 @@ const Organize = (() => {
     ['Move a page: put another section’s ID in "Section ID". Move a section or group: change its "Notebook ID", "Group ID" or "Parent group ID" (blank means directly in the notebook).'],
     ['Create a notebook, group or section: add a row with a new ID that starts with "new-" (for example new-work), then use that ID elsewhere.'],
     ['Order: a number. Lower comes first inside the same parent.'],
-    ['Labels (notebooks, groups, sections, pages and objects): separate with a semicolon, for example Urgent; Work. Pinned and Favourite: yes or no.'],
+    ['Category: one per row. Labels (notebooks, groups, sections, pages and objects): separate with a semicolon, for example Urgent; Work. Pinned and Favourite: yes or no.'],
     ['Object colour: blank, Red, Orange, Yellow, Green, Blue or Purple.'],
     ['Templates: rename, or type any category name (a new one is created). Blank means uncategorised.'],
     ['A removed row leaves that item as it is. Nothing is deleted by importing.'],
@@ -118,16 +122,16 @@ const Organize = (() => {
   async function collect() {
     const tree = host.tree(), data = Object.fromEntries(Object.keys(SHEETS).map((n) => [n, []]));
     for (const [i, n] of tree.notebooks.entries()) {
-      data.Notebooks.push([n.id, n.name, i + 1, Meta.join(n.labels || [])]);
+      data.Notebooks.push([n.id, n.name, i + 1, Meta.join(n.labels || []), n.cat || '']);
       const groups = n.groups || [];
       const path = (gid) => { const out = []; for (let g = groups.find((x) => x.id === gid), k = 0; g && k < 50; g = groups.find((x) => x.id === g.group), k++) out.unshift(g.name); return [n.name, ...out]; };
-      groups.forEach((g, j) => data.Groups.push([g.id, g.name, n.id, g.group || '', j + 1, path(g.id).join(' / '), Meta.join(g.labels || [])]));
+      groups.forEach((g, j) => data.Groups.push([g.id, g.name, n.id, g.group || '', j + 1, path(g.id).join(' / '), Meta.join(g.labels || []), g.cat || '']));
       for (const [j, x] of n.sections.entries()) {
         const where = [...path(x.group), x.name].join(' / ');
-        data.Sections.push([x.id, x.name, n.id, x.group || '', j + 1, x.color || '', where, x.pages.length, Meta.join(x.labels || [])]);
+        data.Sections.push([x.id, x.name, n.id, x.group || '', j + 1, x.color || '', where, x.pages.length, Meta.join(x.labels || []), x.cat || '']);
         for (const [k, p] of x.pages.entries()) {
-          const items = (await host.read(p.id))?.items || [], objects = items.filter((s) => s.t === 'obj' && !s.row && !s.sheet), at = `${where} / ${p.title}`;
-          data.Pages.push([p.id, p.title, x.id, k + 1, (p.labels || []).join('; '), p.pin ? 'yes' : 'no', at, new Date(p.created).toISOString().slice(0, 16).replace('T', ' '), typed(items), objects.map((o) => o.name || 'unnamed').join('; '), strokes(items)]);
+          const items = (await host.read(p.id))?.items || [], objects = items.filter(Model.isObject), at = `${where} / ${p.title}`;
+          data.Pages.push([p.id, p.title, x.id, k + 1, (p.labels || []).join('; '), p.pin ? 'yes' : 'no', at, new Date(p.created).toISOString().slice(0, 16).replace('T', ' '), typed(items), objects.map((o) => o.name || 'unnamed').join('; '), strokes(items), p.cat || '']);
           for (const o of objects) data.Objects.push([o.id, o.name || '', o.cat || '', o.tags || '', o.label || '', p.id, at]);
         }
       }
@@ -150,7 +154,7 @@ const Organize = (() => {
     }
     for (const [name, cols] of Object.entries(SHEETS)) {
       if (!book[name]) errors.push(`The sheet “${name}” is missing.`);
-      else for (const [h] of cols) if (!h.endsWith('(info)') && !(h === 'Labels' && !['Pages', 'Objects'].includes(name)) && !book[name].head.includes(h)) errors.push(`${name}: the column “${h}” is missing.`);
+      else for (const [h] of cols) if (!h.endsWith('(info)') && !(h === 'Labels' && !['Pages', 'Objects'].includes(name)) && !(h === 'Category' && !['Objects', 'Templates'].includes(name)) && !book[name].head.includes(h)) errors.push(`${name}: the column “${h}” is missing.`);
     }
     if (errors.length) return { errors };
     const have = { Notebooks: new Map(), Groups: new Map(), Sections: new Map(), Pages: new Map() };
@@ -194,6 +198,10 @@ const Organize = (() => {
         if (kind !== 'Pages' && r.Labels !== undefined) {
           const labels = Meta.split(r.Labels);
           if (labels.join(';') !== (e.obj.labels || []).join(';')) { changes.edited++; e.set.labels = labels; }
+        }
+        if (r.Category !== undefined) {
+          const cat = r.Category.trim();
+          if (cat !== (e.obj.cat || '')) { changes.edited++; e.set.cat = cat; }
         }
         const before = `${e.book || ''}|${e.parent}`;
         if (kind === 'Groups') { e.book = real(r['Notebook ID']); e.parent = real(r['Parent group ID']); }

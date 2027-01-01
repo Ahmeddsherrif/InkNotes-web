@@ -1,146 +1,153 @@
-// The trash as a notebook → section → page tree, with read-only page viewing and bulk restore and delete.
+import { Icons } from './icons.js';
+import { Store } from './store.js';
+import { Ink } from './ink.js';
+import { pickable, tick } from './places.js';
+import { elements, grouped } from './tree.js';
+import { createTrashModel } from './trash-model.js';
+import { SideMode } from './sidemode.js';
+import { Model } from './model.js';
+import { Meta } from './meta.js';
+
+// The trash is a mode of the main window (sidemode.js): the sidebar's columns list what was deleted and the
+// page canvas shows it, read-only. What it holds is worked out in trash-model.js.
 // The data stays in tree.bin; host.lift() turns something held inside a trashed item into its own entry.
-const Trash = (() => {
-  let host, dlg, nodes = new Map(), roots = [], viewing = null, drawn = 0;
-  const checked = new Set(), shut = new Set();
-  const $ = (sel) => dlg.querySelector(sel);
-  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-  const RANK = { book: 0, group: 1, section: 2, page: 3 };
-  const DAY = new Intl.DateTimeFormat(); // one formatter for every row: making one per row is slow on iPad
-
-  function node(kind, obj, parent, extra = {}) {
-    const n = { id: obj.id, kind, obj, parent, kids: [], ...extra };
-    nodes.set(n.id, n); (parent ? parent.kids : roots).push(n);
-    return n;
-  }
-  const addPages = (sec, pages = []) => pages.forEach((p) => node('page', p, sec));
-  const addSections = (parent, list = []) => list.forEach((s) => addPages(node('section', s, parent), s.pages));
-
-  function build() {
-    nodes = new Map(); roots = [];
-    const bin = host.bin(), live = host.live();
-    // A notebook or section that still exists is shown only to hold what was trashed out of it.
-    const context = (kind, obj, parent) => nodes.get(obj.id) || node(kind, obj, parent, { context: true });
-    const bookFor = (id) => context('book', live.find((b) => b.id === id) || { id: id || '?book', name: 'Unknown notebook' }, null);
-    const sectionFor = (id) => {
-      const nb = live.find((b) => b.sections.some((s) => s.id === id));
-      return context('section', nb?.sections.find((s) => s.id === id) || { id: id || '?section', name: 'Unknown section' }, bookFor(nb?.id));
-    };
-    for (const e of [...bin].sort((a, b) => RANK[a.kind] - RANK[b.kind])) {
-      const parent = e.kind === 'book' ? null : nodes.get(e.from) || (e.kind === 'page' ? sectionFor(e.from) : bookFor(e.from));
-      const n = node(e.kind, e.item, parent, { entry: e });
-      if (e.kind === 'section') addPages(n, e.item.pages);
-      else if (e.kind !== 'page') addSections(n, e.item.sections);
-    }
-    for (const id of checked) if (!nodes.has(id)) checked.delete(id);
-    if (viewing && !nodes.has(viewing)) viewing = null;
-  }
-
-  const under = (n) => n.kids.flatMap((k) => [k, ...under(k)]);
-  function check(n, on, later) {
-    for (const x of [n, ...under(n)]) checked[on ? 'add' : 'delete'](x.id);
-    for (let p = n.parent; p; p = p.parent) checked[p.kids.every((k) => checked.has(k.id)) ? 'add' : 'delete'](p.id);
-    if (!later) paint();
-  }
-  // What an action really works on: trashed entries, and held items whose container is not ticked.
-  const targets = () => [...checked].map((id) => nodes.get(id)).filter((n) => !n.context && (n.entry || !checked.has(n.parent.id)));
-  const name = (n) => n.obj.name || n.obj.title || 'Untitled';
-  const count = (list) => {
-    const all = new Set(list.flatMap((n) => [n, ...under(n)]).filter((n) => !n.context));
-    return ['book', 'group', 'section', 'page'].map((k) => {
-      const c = [...all].filter((n) => n.kind === k).length, word = { book: 'notebook', group: 'section group' }[k] || k;
-      return c ? `${c} ${word}${c > 1 ? 's' : ''}` : '';
-    }).filter(Boolean).join(', ');
+export const Trash = (() => {
+  let host = null, model, sel = {}, shown = null, drawn = 0, held = [], picked = '';
+  const $ = (id) => document.getElementById(id);
+  // one formatter each for every row: making one per row is slow on iPad
+  const DAY = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }), OLD = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  const day = (at) => {
+    const d = new Date(at || 0), now = new Date(), ago = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+    return ago === 0 ? 'today' : ago === 1 ? 'yesterday' : (d.getFullYear() === now.getFullYear() ? DAY : OLD).format(d);
   };
+  const inside = (n) => n.kids.reduce((sum, k) => sum + (k.entry ? 1 : inside(k)), 0);
+  const note = (n) => (n.entry ? `Deleted ${day(n.entry.at)}` : n.context ? `${inside(n)} deleted` : `In deleted ${n.parent.type === 'book' ? 'notebook' : n.parent.type}`);
+  const holds = (n) => !n.context || inside(n) > 0;
 
-  async function act(verb, list = targets()) {
+  const button = (cls, icon, label, run) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: cls, title: label, onclick: run });
+    b.setAttribute('aria-label', label);
+    b.innerHTML = `${Icons.svg(icon)}<span>${label}</span>`;
+    return b;
+  };
+  const parts = {};
+  function buildBar() {
+    parts.all = tick('Select all', { onchange: () => { model.checkAll(parts.all.checked); render(); } });
+    const all = document.createElement('label'); all.className = 'tr-all'; all.append(parts.all, 'Select all');
+    // what is ticked, or else the page being read
+    const targets = () => { const ticked = model.targets(); return ticked.length ? ticked : [model.get(sel.page)].filter((n) => n && !n.context); };
+    parts.targets = targets;
+    parts.restore = button('tr-restore', 'undo', 'Restore', () => act('restore', targets()));
+    parts.purge = button('tr-delete', 'trash', 'Delete forever', () => act('purge', targets()));
+    parts.empty = button('tr-empty', 'trash', 'Empty trash', () => act('purge', model.entries()));
+    const mark = document.createElement('template'); mark.innerHTML = Icons.svg('trash');
+    parts.banner = { back: { label: 'Back to notes' }, mark: mark.content.firstElementChild, title: 'You’re in Trash', actions: [all, parts.restore, parts.purge, parts.empty], actionsClass: 'tr-acts' };
+  }
+
+  async function act(verb, list) {
     if (!list.length) return;
     const ids = list.map((n) => n.id);
     const orphan = verb === 'restore' && list.some((n) => !n.entry && !n.context);
-    const message = verb === 'purge' ? `Delete ${count(list)} forever? This cannot be undone.`
-      : `Restore ${count(list)}?${orphan ? ' Items taken out of a notebook or section that stays in the trash go to “Misplaced”.' : ''}`;
-    if (!(await host.ask(message, null))) return;
-    build(); // a sync may have changed the trash while the question was open
-    const now = ids.map((id) => nodes.get(id)).filter(Boolean).sort((a, b) => RANK[a.kind] - RANK[b.kind]);
+    const message = verb === 'purge' ? `Delete ${model.count(list)} forever? This cannot be undone.`
+      : `Restore ${model.count(list)}?${orphan ? ' Items taken out of a notebook or section that stays in the trash go to “Misplaced”.' : ''}`;
+    if (!(await host.ask(message, null)) || !host) return;
+    model.build(); // a sync may have changed the trash while the question was open
+    const now = ids.map((id) => model.get(id)).filter(Boolean).sort(model.byRank);
     // deepest first, so that lifting a section does not carry off a page that was chosen on its own
-    const entries = new Map([...now].reverse().map((n) => [n, n.entry || host.lift(n.kind, n.id, n.parent.id)]));
-    checked.clear();
-    await host[verb](now.map((n) => entries.get(n)).filter(Boolean));
-    refresh();
+    const entries = new Map([...now].reverse().map((n) => [n, n.entry || host.lift(n.type, n.id, n.parent.id)]));
+    model.clear();
+    await host[verb](now.map((n) => entries.get(n)).filter(Boolean)); // redraws through render()
   }
 
-  function row(n, depth) {
-    const box = el('input', { type: 'checkbox', checked: checked.has(n.id), ariaLabel: `Select ${name(n)}` });
-    box.indeterminate = !box.checked && under(n).some((k) => checked.has(k.id));
-    box.onchange = () => check(n, box.checked);
-    const twist = el('button', { type: 'button', className: 'tr-twist', textContent: n.kids.length ? (shut.has(n.id) ? '▸' : '▾') : '', ariaLabel: 'Expand or collapse' });
-    const toggle = () => { shut[shut.has(n.id) ? 'delete' : 'add'](n.id); paint(); };
-    twist.onclick = toggle;
-    const label = el('button', { type: 'button', className: 'tr-name' });
-    label.innerHTML = Icons.svg({ book: 'book', group: 'folder', section: 'section', page: 'page' }[n.kind]);
-    label.append(el('span', { textContent: name(n) }), el('small', { textContent: n.context ? 'Not in trash' : n.entry ? DAY.format(new Date(n.entry.at) || 0) : '' }));
-    label.onclick = () => {
-      if (n.kind !== 'page') return toggle();
-      viewing = n.id; // only the highlight changes: the tree is not rebuilt
-      dlg.querySelector('.tr-row.sel')?.classList.remove('sel'); r.classList.add('sel'); dlg.classList.add('viewing');
-      view();
+  // One sidebar row. Every row with something deleted can be ticked. Ticking a notebook or section that
+  // still exists picks what was deleted from it, never the notebook or section itself.
+  function row(n, depth = 0) {
+    const group = n.type === 'group';
+    const el = SideMode.row({ kind: n.type, obj: n.obj, name: n.name, sub: note(n), depth, selected: n.id === sel[n.type], shut: group && sel.shut.has(n.id) }, () => {
+      if (group) sel.shut[sel.shut.has(n.id) ? 'delete' : 'add'](n.id);
+      else if (n.type === 'book') Object.assign(sel, { book: n.id, section: null, page: null });
+      else if (n.type === 'section') Object.assign(sel, { section: n.id, page: null });
+      else sel.page = n.id;
+      render();
+    });
+    el.classList.toggle('gone', !!n.entry);
+    el.oncontextmenu = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (!holds(n)) return;
+      // a container that still exists stands for what was deleted from it
+      const list = () => { if (!n.context) return [n]; model.clear(); model.check(n, true); const out = model.targets(); model.clear(); return out; };
+      host.menu(e.clientX, e.clientY, [[n.name], ['Restore', () => act('restore', list())], ['Danger'], ['Delete forever', () => act('purge', list()), { danger: true }]]);
     };
-    const r = el('div', { className: `tr-row${n.context ? ' context' : ''}${viewing === n.id ? ' sel' : ''}` }, box, twist, label);
-    r.style.paddingLeft = `${8 + depth * 18}px`;
-    return r;
+    const wrap = pickable(el, { label: `Select ${n.name}`, checked: model.isChecked(n), partly: model.isPartly(n), off: !holds(n), onChange: (on) => { model.check(n, on); render(); } });
+    return wrap;
   }
 
-  function paint() {
-    const out = [], walk = (list, depth) => list.forEach((n) => { out.push(row(n, depth)); if (!shut.has(n.id)) walk(n.kids, depth + 1); });
-    walk(roots, 0);
-    const scroll = $('.tr-tree').scrollTop;
-    $('.tr-tree').replaceChildren(...(out.length ? out : [el('p', { textContent: 'The trash is empty.' })]));
-    $('.tr-tree').scrollTop = scroll;
-    const picked = targets();
-    $('.tr-count').textContent = picked.length ? `${count(picked)} selected` : 'Nothing selected';
-    $('.tr-restore').disabled = $('.tr-delete').disabled = !picked.length;
-    $('.tr-all').checked = !!roots.length && roots.every((n) => checked.has(n.id));
-    $('.tr-all').disabled = $('.tr-empty').disabled = !roots.length;
-    dlg.classList.toggle('viewing', !!viewing);
-    if (!viewing) { drawn++; $('.tr-page').replaceChildren(el('p', { textContent: 'Choose a page to read it. Pages in the trash cannot be edited.' })); }
+  const render = () => { if (host) SideMode.render(); };
+  function view() {
+    const roots = model.build().filter(holds); // only what has something deleted is shown
+    const book = SideMode.choose(roots, sel.book);
+    const walk = (list, depth = 0) => list.filter((n) => n.type !== 'page' && holds(n)).flatMap((n) => [[n, depth], ...(n.type === 'group' && !sel.shut.has(n.id) ? walk(n.kids, depth + 1) : [])]);
+    const all = (list) => list.flatMap((n) => [n, ...all(n.kids)]);
+    const sections = book ? all(book.kids).filter((n) => n.type === 'section' && holds(n)) : [];
+    const section = SideMode.choose(sections, sel.section);
+    const pages = section ? section.kids.filter((n) => n.type === 'page') : [];
+    const page = SideMode.choose(pages, sel.page);
+    Object.assign(sel, { book: book?.id, section: section?.id, page: page?.id });
+
+    $('winTitle').textContent = document.title = 'Trash';
+
+    const ticked = model.targets(), none = !model.entries().length;
+    parts.restore.disabled = parts.purge.disabled = !parts.targets().length;
+    parts.all.checked = !none && model.allChecked(); parts.all.disabled = parts.empty.disabled = none;
+    show(page, none);
+    return {
+      title: book?.name || 'Trash',
+      books: { rows: elements(grouped(roots, (n) => n.obj, 'notebooks'), (n) => row(n)), empty: '' },
+      sections: { rows: book ? walk(book.kids).map(([n, depth]) => row(n, depth)) : [], empty: '' },
+      pages: { rows: pages.map((n) => row(n)), empty: '' },
+      objects: objects(),
+      banner: { ...parts.banner, sub: ticked.length ? `${model.count(ticked)} selected` : none ? 'The trash is empty' : 'Deleted pages are read-only' }
+    };
   }
 
-  async function view() {
-    const n = nodes.get(viewing), turn = ++drawn;
-    if (!n) return;
-    const data = await Store.get('page:' + n.id);
-    if (turn !== drawn) return;
-    const items = data?.items || [];
-    let x = 800, y = 600;
-    for (const s of items) { if (s.t === 'obj') continue; const b = Ink.bounds(s); x = Math.max(x, b.x1 + 60); y = Math.max(y, b.y1 + 60); }
-    const k = Math.min(window.devicePixelRatio || 1, 2048 / Math.max(x, y)), c = el('canvas', { width: x * k, height: y * k });
-    c.style.width = `${x}px`;
-    const g = c.getContext('2d'); g.scale(k, k);
-    Ink.paint(g, { x0: 0, y0: 0, x1: x, y1: y }, items, data?.template || 'blank', { title: n.obj.title, date: host.date(n.obj.created) });
-    $('.tr-page').replaceChildren(...(data ? [c] : [el('p', { textContent: 'This page has no content stored on this device.' })]));
-    $('.tr-page').scrollTo(0, 0);
+  // The Objects column lists what is on the page being read.
+  const objects = () => ({ empty: sel.page ? 'No objects on this page.' : 'Choose a deleted page to see its objects.', items: held.map(({ obj, strokes }) => ({
+    strokes, name: obj.name || 'Unnamed object', extra: [Meta.marksOf(obj)], selected: picked === obj.id,
+    open: () => { picked = obj.id; Ink.focusObject(obj.id, true); SideMode.objects(objects()); }
+  })) });
+
+  // The page canvas, read-only. It is only reloaded when another page is chosen.
+  async function show(n, none) {
+    const key = n ? n.id : none ? 'empty' : 'none';
+    if (key === shown) return;
+    shown = key; held = []; picked = ''; SideMode.objects(objects());
+    const turn = ++drawn, data = n ? await Store.get('page:' + n.id) : null;
+    if (turn !== drawn || !host) return;
+    Ink.load(data ? { ...data, items: data.items || [] } : null, n ? { title: n.obj.title, date: host.date(n.obj.created), editable: false } : {});
+    held = Model.withInk(data?.items || [], () => true).filter((r) => !r.obj.row && !r.obj.sheet && r.strokes.length);
+    SideMode.objects(objects());
+    $('empty').hidden = !!data;
+    $('empty').textContent = n ? 'This page has no content stored on this device.' : none ? 'The trash is empty.' : 'Choose a deleted page to read it.';
   }
 
-  function open(h) {
+  function enter(h) {
+    if (host) return;
+    SideMode.leave();
     host = h;
-    if (!dlg) {
-      dlg = el('dialog', { id: 'trashView' });
-      dlg.innerHTML = `<header><h2>Trash</h2><button type="button" class="tr-back">Back to list</button><button type="button" class="tr-empty">Empty trash</button><button type="button" class="tr-close">Close</button></header>
-        <div class="tr-bar"><label><input type="checkbox" class="tr-all">Select all</label><span class="tr-count"></span><button type="button" class="tr-restore">Restore</button><button type="button" class="tr-delete">Delete forever</button></div>
-        <div class="tr-tree"></div><div class="tr-page"></div>`;
-      document.body.append(dlg);
-      dlg.addEventListener('keydown', (e) => e.stopPropagation()); // editor shortcuts stay out
-      $('.tr-close').onclick = () => dlg.close();
-      $('.tr-back').onclick = () => { viewing = null; paint(); };
-      $('.tr-all').onchange = (e) => { roots.forEach((n) => check(n, e.target.checked, true)); paint(); };
-      $('.tr-restore').onclick = () => act('restore');
-      $('.tr-delete').onclick = () => act('purge');
-      $('.tr-empty').onclick = () => act('purge', [...nodes.values()].filter((n) => n.entry));
-    }
-    checked.clear(); shut.clear(); viewing = null;
-    $('.tr-tree').replaceChildren(); dlg.classList.remove('viewing'); dlg.showModal();
-    requestAnimationFrame(() => setTimeout(() => { if (dlg.open) { build(); paint(); } })); // the window appears first, then fills
+    model = createTrashModel(h);
+    model.clear(); sel = { shut: new Set() }; shown = null; held = []; picked = '';
+    if (!parts.banner) buildBar();
+    Ink.readOnly = true;
+    // Esc clears the ticks first
+    SideMode.enter({ name: 'trash', view, exit: closed, escape: () => { if (!model.targets().length) return false; model.clear(); render(); return true; } });
   }
-  function refresh() { if (dlg?.open) { build(); paint(); } }
-  return { open, refresh };
+  function closed() {
+    const { exit } = host;
+    host = null; drawn++;
+    Ink.readOnly = false;
+    exit();
+  }
+  const leave = () => { if (host) SideMode.leave(); };
+
+  return { enter, leave, render, get on() { return !!host; } };
 })();

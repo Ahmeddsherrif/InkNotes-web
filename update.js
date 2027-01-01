@@ -1,6 +1,8 @@
+import { Log } from './log.js';
+import { Ink } from './ink.js';
 // Software update: shows what each release changed (release.json) and, in the web app, announces and
 // installs newer ones. Only the app's file cache is replaced. Notes (IndexedDB) and settings are never touched.
-const AppUpdate = (() => {
+export const AppUpdate = (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
   const within = (promise, ms = 30000) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error('it took too long')), ms))]);

@@ -1,7 +1,18 @@
+import { inkPreview } from './preview.js';
+import { columnDrop, glyph, headLabel, popover, shut, tick } from './excel-menu.js';
+import { dragGesture } from './drag.js';
+import { ObjectNode } from './object-node.js';
+import { Icons } from './icons.js';
+import { Ctx } from './ctx.js';
+import { InlineRename } from './rename.js';
+import { Meta } from './meta.js';
+import { Undo } from './undo.js';
+import { ObjectPanel } from './objects.js';
+import { Model } from './model.js';
 // Sheet view: a typed table for each page. Columns have a type, and every row can link to the page's objects.
 // Both are records on the page (t:'obj', never drawn), so they save, sync and copy with it:
 //   {sheet:1, cols:[{name, type, options}]}   {row:1, n: position, f:{column: value}, cat, tags, links:[object id]}
-const Sheet = (() => {
+export const Sheet = (() => {
   const { TYPES, SINGLE } = ObjectNode;
   const picked = new Set(); // rows chosen by their number; actions use these, or every listed row
   let defs = {}, reset, host, rows = [], cols = [], objects = [], sort = null, search = '', filters = {}, seen = '';
@@ -63,7 +74,7 @@ const Sheet = (() => {
   }
   function load() { // always the open page
     const all = items();
-    objects = all.filter((s) => s.t === 'obj' && !s.row && !s.sheet).map((obj) => ({ obj, strokes: all.filter((s) => s.o === obj.id) })).filter((o) => o.strokes.length);
+    objects = Model.withInk(all);
     adopt();
     const list = ObjectNode.columns(items().find((s) => s.sheet));
     cols = list.map((c) => c.name); defs = Object.fromEntries(list.map((c) => [c.name, c]));
@@ -260,15 +271,12 @@ const Sheet = (() => {
     th.dataset.key = key;
     th.onpointerdown = (e) => {
       if (e.button || e.target.className === 'grip') return;
-      const from = e.clientX;
-      let target = null, after = false, moving = false, ghost = null;
+      let target = null, after = false, ghost = null;
       // The whole column fades while its name follows the pointer, as dragged notebooks and pages do.
       const fade = (on) => { for (const tr of [...head.children, ...body.children]) tr.children[th.cellIndex]?.classList.toggle('dragging', on); };
       const clear = () => head.querySelectorAll('.drop-before, .drop-after').forEach((h) => h.classList.remove('drop-before', 'drop-after'));
+      const start = () => { dragged = true; fade(true); ghost = el('div', { className: 'ghost', textContent: heading(key) }); document.body.append(ghost); };
       const move = (ev) => {
-        if (!moving && Math.abs(ev.clientX - from) < 8) return;
-        if (!moving) { fade(true); ghost = el('div', { className: 'ghost', textContent: heading(key) }); document.body.append(ghost); }
-        moving = dragged = true;
         ghost.style.left = `${ev.clientX + 12}px`; ghost.style.top = `${ev.clientY - 18}px`;
         clear();
         target = [...head.querySelectorAll('th[data-key]')].find((h) => { const r = h.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX < r.right; });
@@ -276,84 +284,32 @@ const Sheet = (() => {
         const r = target.getBoundingClientRect(); after = ev.clientX > r.left + r.width / 2;
         target.classList.add(after ? 'drop-after' : 'drop-before');
       };
-      const up = (ev) => {
-        removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      const up = ({ moved, released }) => {
         ghost?.remove(); fade(false); clear();
         setTimeout(() => { dragged = false; });
-        if (!moving || ev.type === 'pointercancel' || !target || target === th) return;
+        if (!moved || !released || !target || target === th) return;
         const order = ordered().filter((k) => k !== key);
         order.splice(order.indexOf(target.dataset.key) + (after ? 1 : 0), 0, key);
         keep({ order }); draw();
       };
-      addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+      dragGesture(e, { axis: 'x', slop: 8, onStart: start, onMove: move, onEnd: up });
     };
   }
 
-  // Thin line icons for headings and the sort commands.
-  const GLYPH = { down: 'm6 9 6 6 6-6', asc: 'M12 19V5m-6 6 6-6 6 6', desc: 'M12 5v14m-6-6 6 6 6-6', funnel: 'M4 5h16l-6 7v6l-4 2v-8z' };
-  function glyph(name) {
-    const s = el('span', { className: `glyph g-${name}` });
-    s.setAttribute('aria-hidden', 'true');
-    s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${GLYPH[name]}"/></svg>`;
-    return s;
-  }
   // A heading shows its name, the sort direction, and a chevron that becomes a funnel while filtered.
-  function label(b, c) {
-    b.replaceChildren(el('span', { className: 'xl-name', textContent: heading(c) }),
-      ...(sort?.[0] === c ? [glyph(sort[1] > 0 ? 'asc' : 'desc')] : []), glyph(filters[c]?.size ? 'funnel' : 'down'));
-    b.classList.toggle('on', !!filters[c]?.size);
-    return b;
-  }
+  const label = (b, c) => headLabel(b, heading(c), sort?.[0] === c ? sort[1] : 0, !!filters[c]?.size);
 
   // The drop-down under a heading or the Fields button.
-  let pop = null;
-  function shut() {
-    if (!pop) return;
-    pop.node.remove(); removeEventListener('pointerdown', pop.away, true); removeEventListener('keydown', pop.esc, true); pop = null;
-  }
-  function popup(anchor, key, ...kids) {
-    const same = pop?.key === key;
-    shut(); if (same) return;
-    const node = el('div', { className: 'xl-pop' }, ...kids), at = anchor.getBoundingClientRect();
-    const away = (e) => { if (!node.contains(e.target) && !anchor.contains(e.target)) shut(); };
-    const esc = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); shut(); } };
-    document.body.append(node);
-    node.style.left = `${Math.max(8, Math.min(at.left, innerWidth - node.offsetWidth - 8))}px`;
-    node.style.top = `${at.bottom + 4}px`;
-    node.style.maxHeight = `${Math.max(200, innerHeight - at.bottom - 12)}px`;
-    addEventListener('pointerdown', away, true); addEventListener('keydown', esc, true);
-    pop = { node, key, away, esc };
-  }
-  const tick = (text, checked, change, extra = '') => {
-    const input = el('input', { type: 'checkbox', checked });
-    input.onchange = () => change(input.checked);
-    return el('label', { className: 'xl-row' }, input, el('span', { textContent: text }), el('small', { textContent: extra }));
-  };
+  const popup = (anchor, key, ...kids) => popover(anchor, `sheet:${key}`, kids);
   function columnMenu(c, th) {
     const set = (filters[c] ||= new Set()), tally = new Map();
     for (const r of rows) { const v = valuesIn(r.obj, c); for (const x of new Set(v.length ? v : [''])) tally.set(x, (tally.get(x) || 0) + 1); }
-    const values = [...tally.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-    const order = (d, text) => { const b = btn(text, () => { sort = [c, d]; shut(); draw(); }, '', sort?.[0] === c && sort[1] === d ? 'xl-item on' : 'xl-item'); b.prepend(glyph(d > 0 ? 'asc' : 'desc')); return b; };
-    const query = el('input', { type: 'search', placeholder: 'Search', ariaLabel: 'Search values' }), list = el('div', { className: 'xl-list' });
-    const clear = btn('Clear filter', () => { set.clear(); paint(); changed(); }, '', 'xl-clear');
-    const changed = () => {
-      clear.disabled = !set.size;
-      const b = head.querySelector(`th[data-key="${CSS.escape(c)}"] button`); if (b) label(b, c);
-      apply();
-    };
-    function paint() {
-      const q = query.value.trim().toLowerCase(), found = values.filter((v) => (v || '(empty)').toLowerCase().includes(q));
-      const all = tick('Select all', found.every((v) => !set.has(v)), (on) => { for (const v of found) on ? set.delete(v) : set.add(v); paint(); changed(); }, String(rows.length));
-      all.firstChild.indeterminate = found.some((v) => set.has(v)) && found.some((v) => !set.has(v));
-      list.replaceChildren(...(found.length ? [all, ...found.map((v) => tick(v || '(empty)', !set.has(v), (on) => { on ? set.delete(v) : set.add(v); paint(); changed(); }, String(tally.get(v))))]
-        : [el('p', { textContent: rows.length ? 'No matching values' : 'No objects yet' })]));
-    }
-    query.oninput = paint; paint(); clear.disabled = !set.size;
     const edit = c === '#linked' ? [] : [el('div', { className: 'xl-edit' },
       btn('Rename', () => { shut(); editColumn(c, false, th.firstElementChild); }, '', 'xl-item'), btn('Delete column', () => { shut(); editColumn(c, true); }, '', 'xl-item danger'))];
-    popup(th, c, el('strong', { textContent: heading(c) }), el('h4', { textContent: 'Sort' }), order(1, 'Sort A to Z'), order(-1, 'Sort Z to A'),
-      el('h4', { textContent: 'Filter' }), query, list, ...edit,
-      el('footer', {}, clear, btn('Done', shut, '', 'xl-done')));
+    columnDrop({ anchor: th, key: `sheet:${c}`, title: heading(c), tally, unticked: set, total: rows.length, extra: edit,
+      empty: rows.length ? 'No matching values' : 'No objects yet', dir: sort?.[0] === c ? sort[1] : 0,
+      sort: (d) => { sort = [c, d]; draw(); },
+      changed: () => { const b = head.querySelector(`th[data-key="${CSS.escape(c)}"] button`); if (b) label(b, c); apply(); } });
   }
   function fields(anchor) {
     const list = el('div', { className: 'xl-list' });
@@ -377,7 +333,7 @@ const Sheet = (() => {
   function preview(r) {
     const strokes = linked(r).flatMap((o) => o.strokes);
     if (!strokes.length) return el('td');
-    const ink = ObjectPanel.thumb(strokes); ink.onclick = () => { const id = linked(r)[0].obj.id; close(); host.show(id); };
+    const ink = inkPreview(strokes, () => { const id = linked(r)[0].obj.id; close(); host.show(id); });
     return el('td', { className: 'c-mid' }, ink);
   }
   function draw() {

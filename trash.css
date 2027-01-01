@@ -1,0 +1,22 @@
+/* ---- the trash: the sidebar and canvas in another mode (trash.js, sidemode.css) ---- */
+body.trash #sideBar { --tone: #ff6b6b; }
+.tr-all { display: flex; align-items: center; gap: 8px; margin-right: 6px; font-size: 13px; cursor: pointer; }
+body.trash #sideBar :is(.tr-delete, .tr-empty) { color: #ff6b6b; background: color-mix(in srgb, #ff6b6b 16%, transparent); }
+
+body.trash #nav .navhead { border-bottom: 2px solid #ff6b6b99; }
+body.trash #books .navhead b { font-size: 0; }
+body.trash #books .navhead b::after { content: 'Trash'; font-size: 15px; color: #ff6b6b; }
+body.trash #stage::after { content: 'In Trash · Read only'; position: absolute; right: 12px; top: 12px; z-index: 3; padding: 5px 12px; border-radius: 99px; font-size: 12px; font-weight: 600; color: #fff; background: #b3363a; pointer-events: none; }
+
+body.trash #nav .pick > .item { padding-right: 40px; }
+body.trash #nav .pick > .tick { right: 12px; }
+body.trash #nav .pick.on > .item { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+body.trash #nav .item.gone small { color: #ff8a8a; }
+
+@media (max-width: 600px) {
+  .tr-acts { width: 100%; justify-content: space-between; }
+  .tr-all { margin: 0; }
+  #sideBar .tr-acts button svg { display: none; }
+  #sideBar .tr-acts button { padding: 0 9px; font-size: 12px; }
+}
+body.ph.trash :is(#phHead [title=Draw], #phHead [title=More]) { display: none !important; }

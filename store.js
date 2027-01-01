@@ -1,5 +1,5 @@
 // IndexedDB storage: one record for the notebook tree, one per page.
-const Store = (() => {
+export const Store = (() => {
   let db = null;
   const open = () => (db ||= new Promise((ok, no) => {
     const r = indexedDB.open('inknotes', 1);

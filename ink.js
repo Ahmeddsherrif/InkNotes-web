@@ -1,5 +1,10 @@
+import { captured } from './lasso.js';
+import { Bus } from './events.js';
+import { drawTemplate, isDark } from './templates.js';
+import { Model } from './model.js';
+import { createDrag, edgePull, inBox, parts } from './selection.js';
 // Ink canvas: pen/tablet drawing, palm rejection, pan and pinch zoom, eraser, lasso, text.
-const Ink = (() => {
+export const Ink = (() => {
   const stage = document.getElementById('stage'), base = document.getElementById('base'), live = document.getElementById('live');
   const textLayer = document.getElementById('textLayer');
   const bg = base.getContext('2d', { alpha: false }), fg = live.getContext('2d', { desynchronized: false });
@@ -18,6 +23,7 @@ const Ink = (() => {
   let page = null, header = {}, W = 1, H = 1, dpr = 1;
   let view = { x: 0, y: 0, z: 1 };
   let undo = [], redo = [], selection = [];
+  let hid = null, hidPage = null; // hidden object ids, cleared by invalidate()
   let action = null; // the pen or mouse gesture in progress
   const touches = new Map();
   let lastInk = 0; // when the last stroke or gesture started or ended
@@ -146,7 +152,7 @@ const Ink = (() => {
   // Paper, title and items inside a rectangle of page coordinates.
   function paint(g, rect, items = page.items, paper = page.template, head = header) {
     paperNow = paper;
-    const hid = new Set(items.filter((s) => s.t === 'obj' && s.hide).map((s) => s.id));
+    const hid = Model.hiddenIds(items);
     if (hid.size) items = items.filter((s) => !hid.has(s.o));
     drawTemplate(g, paper, rect);
     const dark = isDark(paper);
@@ -175,15 +181,13 @@ const Ink = (() => {
   let tagMode = 'compact';
   try { tagMode = localStorage.getItem('inknotes.objectTags') || tagMode; } catch { /* private mode */ }
   const TAG_DOTS = { Red: '#e5675f', Orange: '#e8711a', Yellow: '#d9b21f', Green: '#3fb37f', Blue: '#4f8cff', Purple: '#a071e8' };
+  let quiet = false; // the Boxes view labels objects itself, so the page tags step aside
   function drawTags() {
-    if (tagMode === 'off') return;
+    if (quiet || tagMode === 'off') return;
     const k = 1 / view.z, h = 17 * k, gap = 7 * k;
     bg.save();
     bg.font = `600 ${11 * k}px system-ui, sans-serif`; bg.textBaseline = 'middle'; bg.textAlign = 'left';
-    for (const o of page.items) {
-      if (o.t !== 'obj' || !o.name || o.hide || (only && !only.has(o.id))) continue;
-      const own = page.items.filter((s) => s.o === o.id);
-      if (!own.length) continue;
+    for (const { obj: o, strokes: own } of Model.withInk(page.items, (x) => x.name && !x.hide && (!only || only.has(x.id)))) {
       const b = union(own), auto = tagMode === 'compact' && /^Object (\d+)$/.exec(o.name);
       let text = auto ? auto[1] : o.name;
       if (tagMode === 'compact' && text.length > 14) text = `${text.slice(0, 13)}…`;
@@ -230,6 +234,7 @@ const Ink = (() => {
 
   function render(sharp) {
     frame = 0;
+    queueMicrotask(() => Bus.emit('render')); // overlays follow the canvas
     if (sharp !== true && page && reuse()) return;
     clearTimeout(settle); settle = 0; replaying++;
     bg.setTransform(1, 0, 0, 1, 0, 0); bg.clearRect(0, 0, base.width, base.height);
@@ -288,7 +293,7 @@ const Ink = (() => {
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     return { x: a.x + len * Math.cos(snap), y: a.y + len * Math.sin(snap) };
   }
-  const invalidate = () => { if (!frame) frame = requestAnimationFrame(render); };
+  const invalidate = () => { hid = null; if (!frame) frame = requestAnimationFrame(render); };
   const clearLive = () => { clearTip(); fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, live.width, live.height); };
   const union = (list) => list.map(bounds).reduce((a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }));
 
@@ -327,7 +332,8 @@ const Ink = (() => {
     for (const bar of bars) {
       const y = bar.axis === 'y', screen = (y ? H : W) / view.z, start = y ? -20 : -40;
       let ink = 0;
-      for (const s of page.items) { if (s.t === 'obj') continue; const b = bounds(s); ink = Math.max(ink, y ? b.y1 : b.x1); }
+      const hid = Model.hiddenIds(page.items);
+      for (const s of page.items) { if (s.t === 'obj' || hid.has(s.o)) continue; const b = bounds(s); ink = Math.max(ink, y ? b.y1 : b.x1); }
       const end = Math.max(ink + screen * (y ? 0.5 : 0.1), view[bar.axis] + screen * (y ? 1.25 : 1));
       const length = (y ? bar.track.clientHeight : bar.track.clientWidth) || 1;
       const size = Math.max(32, length * Math.min(1, screen / (end - start))), room = Math.max(1, end - start - screen);
@@ -452,7 +458,11 @@ const Ink = (() => {
   }
 
   // ---- eraser and lasso ----
-  const off = (s) => !!s.o && page.items.some((x) => x.id === s.o && x.hide); // ink of a hidden object
+  const off = (s) => { // ink of a hidden object
+    if (!s.o) return false;
+    if (!hid || hidPage !== page) { hidPage = page; hid = Model.hiddenIds(page.items); }
+    return hid.has(s.o);
+  };
   function near(s, pt, r) {
     if (off(s)) return false;
     const b = bounds(s);
@@ -500,25 +510,24 @@ const Ink = (() => {
     const { id, box, p: _, ...rest } = s;
     return runs.filter((q) => q.length >= 6).map((q) => ({ ...rest, p: q }));
   }
-  function inside(x, y, poly) {
-    let odd = false;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const a = poly[i], b = poly[j];
-      if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) odd = !odd;
-    }
-    return odd;
-  }
-  function lassoPick(poly) {
-    return page.items.filter((s) => {
-      if (s.t === 'obj' || off(s)) return false;
-      return lassoed(s, poly);
+  const lassoPick = (poly) => captured(page.items.filter((s) => s.t !== 'obj' && !off(s)), poly, bounds);
+  // Objects whose ink is all in the list: copying them makes objects again. Part of an object stays loose ink.
+  const wholeObjects = (list) => {
+    const picked = new Set(list);
+    return Model.withInk(page.items).filter((g) => g.strokes.every((s) => picked.has(s))).map((g) => g.obj);
+  };
+  function addCopies(ink, objects, dx, dy) {
+    let n = Model.nextNumber(page.items);
+    const ids = new Map();
+    const made = objects.map((o) => {
+      const id = Model.uid(), taken = page.items.some((s) => s.o === o.id); // after a cut, the name is free again
+      ids.set(o.id, id);
+      const name = !taken ? o.name : Model.autoNumber(o.name) ? Model.autoName(n++) : o.name ? `${o.name} copy` : '';
+      return { ...o, id, name, pin: 0, hide: o.hide ? 1 : 0, created: Date.now() };
     });
-  }
-  // Text counts by its centre, ink when more than half of its points are inside.
-  function lassoed(s, poly) {
-    if (s.t === 'text') { const b = bounds(s); return inside((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, poly); }
-    let n = 0; for (let i = 0; i < s.p.length; i += 3) if (inside(s.p[i], s.p[i + 1], poly)) n++;
-    return n > s.p.length / 6;
+    const copies = ink.map((s) => { const o = ids.get(s.o); delete s.id; delete s.o; if (o) s.o = o; s.box = null; shift(s, dx, dy); return s; });
+    const add = [...made, ...copies];
+    page.items.push(...add); hid = null; selection = copies.filter((s) => !off(s)); commit({ add }); invalidate();
   }
 
   const grouped = (hits) => { const ids = new Set(hits.map((s) => s.o).filter(Boolean)); return page.items.filter((s) => s.t !== 'obj' && (hits.includes(s) || ids.has(s.o))); };
@@ -550,7 +559,23 @@ const Ink = (() => {
   const outCubic = (t) => 1 - (1 - t) ** 3;
   const spring = (t) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2; // slight overshoot
   const pad = (b, m) => ({ x0: b.x0 - m, y0: b.y0 - m, x1: b.x1 + m, y1: b.y1 + m });
-  const selBox = () => pad(union(selection), 10 / view.z);
+  // One box for each selected object (and one for loose ink), never one box round them all.
+  const selBoxes = () => parts(selection).map((list) => pad(union(list), 10 / view.z));
+  const selectedAt = (pt, m = 0) => selBoxes().some((b) => inBox(b, pt, m));
+  // Only a single box can be resized.
+  const handleUnder = (pt) => { const boxes = selBoxes(); return boxes.length === 1 ? handleAt(pt, boxes[0]) : null; };
+  // What a press here picks: the ink under it with the rest of its object. While objects are outlined,
+  // anywhere inside an outline counts, and the smallest one wins.
+  function partAt(pt, r = 6 / view.z) {
+    const hit = [...page.items].reverse().find((s) => s.t !== 'obj' && near(s, pt, r));
+    if (hit) return grouped([hit]);
+    if (!quiet) return null;
+    const size = (b) => (b.x1 - b.x0) * (b.y1 - b.y0);
+    const under = Model.withInk(page.items, (o) => !o.hide && (!only || only.has(o.id)))
+      .map((g) => ({ g, box: union(g.strokes) })).filter(({ box }) => inBox(box, pt, 8 / view.z))
+      .sort((a, b) => size(a.box) - size(b.box))[0];
+    return under ? [...under.g.strokes] : null;
+  }
   // [x, y, round]: 0 or 1 across and down the box. Corners resize evenly, top and bottom stretch.
   const HANDLES = [[0, 0, true], [1, 0, true], [0, 1, true], [1, 1, true], [0.5, 0], [0.5, 1]];
   const at = (b, h) => ({ x: b.x0 + (b.x1 - b.x0) * h[0], y: b.y0 + (b.y1 - b.y0) * h[1] });
@@ -558,17 +583,17 @@ const Ink = (() => {
   const snapshot = (s) => (s.t === 'text' ? { x: s.x, y: s.y, size: s.size } : { p: s.p.slice(), w: s.w });
   function restore(s, v) { Object.assign(s, v, v.p && { p: v.p.slice() }); if (s.p) s.box = null; drawn.delete(s); }
 
-  // A press on a handle resizes, a press inside the box moves. False means the press was elsewhere.
+  // A press on a handle resizes, a press inside a selected box moves. False means the press was elsewhere.
   function grab(pt) {
     if (!selection.length) return false;
-    const b = selBox(), h = handleAt(pt, b);
+    const h = handleUnder(pt);
     if (h) {
+      const b = selBoxes()[0];
       action.xf = { h, from: at(b, h), anchor: at(b, [1 - h[0], 1 - h[1]]), before: selection.map(snapshot), k: 1 };
       return true;
     }
-    const m = 8 / view.z;
-    if (pt.x < b.x0 - m || pt.x > b.x1 + m || pt.y < b.y0 - m || pt.y > b.y1 + m) return false;
-    action.move = { last: pt, dx: 0, dy: 0 };
+    if (!selectedAt(pt, 8 / view.z)) return false;
+    action.move = createDrag(selection, pt, shift);
     return true;
   }
   const round = (n) => Math.round(n * 100) / 100;
@@ -590,12 +615,26 @@ const Ink = (() => {
   }
   // Drops a half-done gesture (a palm, or a second finger) without leaving the page changed.
   function abort(a) {
-    if (a.text?.hit) shift(a.text.hit, -a.text.dx, -a.text.dy);
-    if (a.space) a.space.items.forEach((s) => shift(s, 0, -a.space.dy));
-    if (a.move) selection.forEach((s) => shift(s, -a.move.dx, -a.move.dy));
+    a.text?.drag?.cancel(); a.space?.cancel(); a.move?.cancel();
     if (a.xf) selection.forEach((s, i) => restore(s, a.xf.before[i]));
   }
 
+  // A drag near an edge scrolls the page, and what is being dragged keeps following the pointer.
+  let edgeFrame = 0;
+  function edgeScroll() {
+    edgeFrame = 0;
+    const a = action;
+    if (!a?.pointer || !(a.move || a.marq)) return;
+    if (!a.dragged) { edgeFrame = requestAnimationFrame(edgeScroll); return; } // a click near an edge stays put
+    const r = stage.getBoundingClientRect(), { clientX: x, clientY: y } = a.pointer, [dx, dy] = edgePull(r, x, y);
+    if (dx || dy) {
+      stopMotion(); scroll(dx, dy); rect = null;
+      const pt = world(a.pointer);
+      if (a.move) a.move.to(pt); else a.marq.b = pt;
+      invalidate();
+    }
+    edgeFrame = requestAnimationFrame(edgeScroll);
+  }
   function animate(next) {
     if (next !== undefined) fx = next && !still() ? { ...next, t0: performance.now() } : null;
     if (!fxFrame) fxFrame = requestAnimationFrame(tick);
@@ -624,13 +663,13 @@ const Ink = (() => {
     fg.save(); fg.fillStyle = BLUE_TINT; fg.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
     fg.strokeStyle = BLUE; fg.lineWidth = 1.2 / view.z; fg.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); fg.restore();
   }
-  function frameBox(b, grow, dark, active) {
+  function frameBox(b, grow, dark, active, handles) {
     const z = view.z, blue = settings.tool === 'select';
     fg.save();
     fg.fillStyle = blue ? BLUE_TINT : dark ? 'rgba(197,168,230,.07)' : 'rgba(122,69,176,.06)'; fg.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
     fg.strokeStyle = blue ? BLUE : dark ? '#a9a9b0' : '#6e6e76'; fg.lineWidth = 1.2 / z; fg.setLineDash(blue ? [] : [2.5 / z, 3.5 / z]);
     fg.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); fg.setLineDash([]);
-    for (const h of HANDLES) {
+    for (const h of handles ? HANDLES : []) {
       const q = at(b, h), r = (h[2] ? 8 : 7) * grow * (h === active ? 1.3 : 1) / z;
       if (r <= 0) continue;
       fg.beginPath();
@@ -689,18 +728,17 @@ const Ink = (() => {
     if (fx?.poly) loop(fx.poly, 1 - outCubic(t), dark);
     if (fx?.space) spaceGuide(fx.space, 1 - t * t, dark);
     if (action?.marq) marquee(boxOf(action.marq));
-    let box = null;
-    if (selection.length) {
-      box = selBox();
+    const boxes = selection.length ? selBoxes() : [], one = boxes.length === 1;
+    for (const box of boxes) {
       let shownBox = box, grow = 1;
-      if (fx?.from) { // the box settles from the loop onto the ink
+      if (one && fx?.from) { // the box settles from the loop onto the ink
         const k = spring(t);
         shownBox = Object.fromEntries(Object.keys(box).map((n) => [n, fx.from[n] + (box[n] - fx.from[n]) * k]));
         grow = Math.max(0, spring(Math.max(0, t * 1.4 - 0.4)));
       }
-      frameBox(shownBox, grow, dark, action?.xf?.h);
+      frameBox(shownBox, grow, dark, action?.xf?.h, one);
     }
-    placeMenu(box);
+    placeMenu(boxes.sort((a, b) => a.y0 - b.y0)[0] || null); // beside the topmost one
     if (fx && t >= 1) fx = null;
   }
 
@@ -772,7 +810,7 @@ const Ink = (() => {
   function keepDraft() {
     if (!editing) return;
     const { el, item } = editing, value = el.value.replace(/\s+$/, '');
-    item.id ||= Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    item.id ||= Model.uid();
     editing.drafted = true;
     const items = page.items.filter((s) => s.id !== item.id);
     if (value) items.push({ ...item, s: value });
@@ -809,7 +847,9 @@ const Ink = (() => {
   }
   const headerHit = (pt) => (header.editable ? headerBoxes().find((b) => pt.x >= b.x0 && pt.x <= b.x1 && pt.y >= b.y0 && pt.y <= b.y1) : null);
   let lastTap = null, pendingTap = null;
+  let readOnly = false; // a deleted page is shown: it can be moved and zoomed, never changed
   function doubleTap(e) {
+    if (readOnly) return false;
     rect = null;
     const pt = world(e), head = headerHit(pt), key = head ? head.kind : settings.tool === 'select' ? textUnder(pt) : null;
     if (!key) { lastTap = null; return false; }
@@ -844,7 +884,7 @@ const Ink = (() => {
     const pt = world(e);
     let tool = settings.tool;
     if (e.pointerType === 'pen' && (e.buttons & 32 || e.button === 5)) tool = 'eraser'; // tablet eraser end
-    if (e.button === 1 || space) tool = 'pan';
+    if (readOnly || e.button === 1 || space) tool = 'pan';
     rect = null; rect = stage.getBoundingClientRect();
     action = { id: e.pointerId, tool }; lastInk = Date.now(); seen = null; clearTip();
     if (tool === 'text') { // a tap types, a drag moves the text under it (or the page)
@@ -852,30 +892,39 @@ const Ink = (() => {
       finishText();
       if (headerHit(pt)) { action = null; return; }
       const hit = textUnder(pt); // tapping away from a box only closes it
-      action.text = { hit, pt, x: e.clientX, y: e.clientY, dx: 0, dy: 0, moved: false, idle: was && !hit, last: { x: e.clientX, y: e.clientY } };
+      action.text = { hit, pt, x: e.clientX, y: e.clientY, drag: hit && createDrag([hit], pt, shift), moved: false, idle: was && !hit, last: { x: e.clientX, y: e.clientY } };
       return;
     }
     finishText();
     replaying++;
     fx = null;
     if (tool === 'select') {
-      if (!grab(pt)) {
-        const hit = [...page.items].reverse().find((s) => near(s, pt, 6 / view.z));
-        selection = hit ? grouped([hit]) : [];
-        if (hit) action.move = { last: pt, dx: 0, dy: 0 };
+      action.pointer = action.down = { clientX: e.clientX, clientY: e.clientY };
+      const add = e.shiftKey || e.ctrlKey || e.metaKey; // adds to the selection, or takes away
+      if (add) {
+        const hit = partAt(pt);
+        if (!hit) action.marq = { a: pt, b: pt, keep: [...selection] };
+        else if (hit.every((s) => selection.includes(s))) selection = selection.filter((s) => !hit.includes(s));
+        else selection = [...new Set([...selection, ...hit])];
+      } else if (!grab(pt)) {
+        const hit = partAt(pt);
+        selection = hit || [];
+        if (hit) action.move = createDrag(selection, pt, shift);
         else action.marq = { a: pt, b: pt };
       }
+      edgeFrame ||= requestAnimationFrame(edgeScroll);
       invalidate(); hooks.state(); return;
     }
     if (tool === 'space') {
       selection = []; hooks.state();
-      action.space = { x: pt.x, y: pt.y, dy: 0, items: page.items.filter((s) => s.t !== 'obj' && bounds(s).y0 >= pt.y) };
+      action.space = Object.assign(createDrag(page.items.filter((s) => s.t !== 'obj' && !off(s) && bounds(s).y0 >= pt.y), pt, shift), { x: pt.x, y: pt.y, left: pt.x });
       invalidate(); return;
     }
     if (tool === 'pan') { action.last = { x: e.clientX, y: e.clientY }; return; }
     if (tool === 'eraser') { selection = []; action.removed = []; action.added = []; erase(pt); return; }
     if (tool === 'lasso') {
-      if (grab(pt)) { invalidate(); return; }
+      action.pointer = action.down = { clientX: e.clientX, clientY: e.clientY };
+      if (grab(pt)) { edgeFrame ||= requestAnimationFrame(edgeScroll); invalidate(); return; }
       selection = []; action.poly = [pt]; invalidate(); hooks.state(); animate(); return;
     }
     if (selection.length) { selection = []; hooks.state(); } // nothing to update when starting an ordinary stroke
@@ -927,16 +976,13 @@ const Ink = (() => {
       const t = action.text;
       if (!t.moved && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 8) return;
       t.moved = true;
-      if (t.hit) {
-        const q = world(e), dx = q.x - t.pt.x, dy = q.y - t.pt.y;
-        shift(t.hit, dx - t.dx, dy - t.dy); t.dx = dx; t.dy = dy;
-      } else { view.x -= (e.clientX - t.last.x) / view.z; view.y -= (e.clientY - t.last.y) / view.z; clamp(); }
+      if (t.drag) t.drag.to(world(e));
+      else { view.x -= (e.clientX - t.last.x) / view.z; view.y -= (e.clientY - t.last.y) / view.z; clamp(); }
       t.last = { x: e.clientX, y: e.clientY }; invalidate(); return;
     }
     if (action.space) {
-      const g = action.space, q = world(e), dy = q.y - g.y;
-      g.items.forEach((s) => shift(s, 0, dy - g.dy));
-      g.dy = dy; g.x = q.x; invalidate(); return;
+      const g = action.space, q = world(e);
+      g.to({ x: g.left, y: q.y }); g.x = q.x; invalidate(); return;
     }
     if (action.shape) {
       let to = world(e);
@@ -962,24 +1008,25 @@ const Ink = (() => {
       return;
     }
     const pt = world(e);
+    if (action.pointer) {
+      action.pointer = { clientX: e.clientX, clientY: e.clientY };
+      action.dragged ||= Math.hypot(e.clientX - action.down.clientX, e.clientY - action.down.clientY) >= 8;
+    }
     if (action.tool === 'eraser') { events.forEach((ev) => erase(world(ev))); return; }
     if (action.xf) return resize(pt);
-    if (action.move) {
-      const dx = pt.x - action.move.last.x, dy = pt.y - action.move.last.y;
-      selection.forEach((s) => shift(s, dx, dy));
-      action.move.dx += dx; action.move.dy += dy; action.move.last = pt; invalidate(); return;
-    }
+    if (action.move) { action.move.to(pt); invalidate(); return; }
     if (action.marq) { action.marq.b = pt; animate(); }
     if (action.poly) { action.poly.push(pt); animate(); }
   }
 
   function end() {
     const a = action; action = null;
+    queueMicrotask(() => Bus.emit('idle')); // after this gesture's changes are saved
     if (!a) return;
     lastInk = Date.now();
     if (a.text) {
       const t = a.text; rect = null;
-      if (t.moved) { if (t.hit) commit({ move: [t.hit], dx: t.dx, dy: t.dy }); }
+      if (t.moved) { if (t.drag) commit({ move: t.drag.items, dx: t.drag.dx, dy: t.drag.dy }); }
       else if (!t.idle && !a.cancelled) editText(t.pt);
       invalidate(); return;
     }
@@ -992,7 +1039,8 @@ const Ink = (() => {
     rect = null;
     if (a.marq) {
       const r = boxOf(a.marq); // a plain click selects nothing
-      selection = (r.x1 - r.x0) * view.z > 3 || (r.y1 - r.y0) * view.z > 3 ? boxPick(r) : [];
+      const found = (r.x1 - r.x0) * view.z > 3 || (r.y1 - r.y0) * view.z > 3 ? boxPick(r) : [];
+      selection = [...new Set([...(a.marq.keep || []), ...found])];
       hooks.state(); invalidate(); return;
     }
     if (a.stroke) {
@@ -1004,7 +1052,7 @@ const Ink = (() => {
       setTransform(bg); drawStroke(bg, a.stroke); clearLive(); // no full redraw per stroke
     } else if (a.removed?.length) commit({ del: a.removed, add: a.added });
     else if (a.xf) { if (Math.abs(a.xf.k - 1) > 0.001) commit({ xf: selection.map((s, i) => [s, a.xf.before[i], snapshot(s)]) }); invalidate(); }
-    else if (a.move) { if (a.move.dx || a.move.dy) commit({ move: [...selection], dx: a.move.dx, dy: a.move.dy }); invalidate(); }
+    else if (a.move) { if (a.move.dx || a.move.dy) commit({ move: [...a.move.items], dx: a.move.dx, dy: a.move.dy }); invalidate(); }
     else if (a.poly) {
       selection = a.poly.length > 2 ? lassoPick(a.poly) : [];
       const xs = a.poly.map((q) => q.x), ys = a.poly.map((q) => q.y);
@@ -1068,7 +1116,7 @@ const Ink = (() => {
 
   // A palm that landed just before the pen must not leave the page moved or marked.
   function dropTouches() {
-    if (action?.touch) { abort(action); if (action.removed?.length) { page.items = page.items.filter((s) => !action.added.includes(s)); page.items.push(...action.removed); } action = null; rect = null; clearLive(); }
+    if (action?.touch) { abort(action); if (action.removed?.length) { page.items = page.items.filter((s) => !action.added.includes(s)); page.items.push(...action.removed); } action = null; rect = null; clearLive(); queueMicrotask(() => Bus.emit('idle')); }
     if (gesture && (gesture.far || 0) < 30) /* only a palm's drift is undone, never a real scroll or zoom */ { view = { ...gesture.view }; hooks.state(); }
     touches.clear(); mine.clear(); nav = null; gesture = null; hideBadge(); invalidate();
   }
@@ -1090,14 +1138,11 @@ const Ink = (() => {
     if (!touches.size && !mine.size && doubleTap(e)) return;
     if (e.pointerType === 'touch') {
       // Only drawing or picking with a finger is handled here. Scroll and zoom are handled by the touch events below.
-      if (action?.touch) { if (action.removed?.length) commit({ del: action.removed, add: action.added }); abort(action); action = null; touches.clear(); clearLive(); invalidate(); return; }
+      if (action?.touch) { if (action.removed?.length) commit({ del: action.removed, add: action.added }); abort(action); action = null; touches.clear(); clearLive(); invalidate(); queueMicrotask(() => Bus.emit('idle')); return; }
       if (action || mine.size) return;
       const at = () => { rect = null; return world(e); };
-      const picks = settings.tool === 'text' || (settings.tool === 'select' && (() => {
-        const pt = at(), b = selection.length && selBox();
-        return (b && pt.x >= b.x0 && pt.x <= b.x1 && pt.y >= b.y0 && pt.y <= b.y1) || page.items.some((s) => near(s, pt, 6 / view.z));
-      })());
-      if (settings.finger || picks) { touches.set(e.pointerId, true); capture(e.pointerId); start(e); if (action) action.touch = true; }
+      const picks = settings.tool === 'text' || (settings.tool === 'select' && (() => { const pt = at(); return selectedAt(pt) || !!partAt(pt); })());
+      if (!readOnly && (settings.finger || picks)) { touches.set(e.pointerId, true); capture(e.pointerId); start(e); if (action) action.touch = true; }
       return;
     }
     if (action) return;
@@ -1166,11 +1211,11 @@ const Ink = (() => {
     if (action || !hover || !page) return idle;
     const r = stage.getBoundingClientRect(), pt = { x: (hover.x - r.left) / view.z + view.x, y: (hover.y - r.top) / view.z + view.y };
     if (selection.length) {
-      const b = selBox(), h = handleAt(pt, b);
+      const h = handleUnder(pt);
       if (h) return resizeCursor(h);
-      if (pt.x >= b.x0 && pt.x <= b.x1 && pt.y >= b.y0 && pt.y <= b.y1) return 'move';
+      if (selectedAt(pt)) return 'move';
     }
-    return tool === 'select' && page.items.some((s) => s.t !== 'obj' && near(s, pt, 6 / view.z)) ? 'move' : idle;
+    return tool === 'select' && partAt(pt) ? 'move' : idle;
   }
   // iPad and iPhone (iPadOS calls itself a Mac): no dot under the Pencil, hovering or writing.
   const applePencil = /iPad|iPhone|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
@@ -1178,7 +1223,7 @@ const Ink = (() => {
     // While a pen or finger is writing, the dot is not needed, and placing it forces a layout on every sample.
     if (action?.stroke && e && e.pointerType !== 'mouse') { if (!dot.hidden) dot.hidden = true; hover = null; return; }
     if (e) hover = e.pointerType === 'touch' || (applePencil && e.pointerType === 'pen') ? null : { x: e.clientX, y: e.clientY, eraser: e.pointerType === 'pen' && !!(e.buttons & 32) };
-    const tool = hover?.eraser ? 'eraser' : settings.tool, on = INKING.includes(tool) && !space;
+    const tool = readOnly ? 'pan' : hover?.eraser ? 'eraser' : settings.tool, on = INKING.includes(tool) && !space;
     stage.classList.toggle('inking', on);
     stage.style.cursor = on ? '' : pointerFor(tool);
     dot.hidden = !on || !hover || !page;
@@ -1240,12 +1285,27 @@ const Ink = (() => {
 
   return {
     settings, hooks, curve,
+    set readOnly(on) { readOnly = on; cursor(); },
     get page() { return page; },
     get zoom() { return view.z; },
     get canUndo() { return undo.length > 0; },
     get canRedo() { return redo.length > 0; },
     get selected() { return selection.length; },
     get busy() { return !!action; },
+    // Copies whole objects, set slightly aside, as one undo step.
+    copyObjects(ids, by = 24) {
+      const found = Model.withInk(page.items, () => true).filter((g) => ids.includes(g.obj.id));
+      if (found.length) addCopies(found.flatMap((g) => g.strokes.map(({ box, ...s }) => JSON.parse(JSON.stringify(s)))), found.map((g) => g.obj), by, by);
+      hooks.state();
+    },
+    putObjects(list) {
+      if (!list.length) return;
+      const byId = new Map(list.map((o) => [o.id, o]));
+      page.items = page.items.map((s) => byId.get(s.id) || s);
+      hid = null; hooks.change(); invalidate(); hooks.state();
+    },
+    // Ids of the objects whose ink is fully selected on the page.
+    get selectedObjects() { return page && selection.length ? wholeObjects(selection).map((o) => o.id) : []; },
     // True while writing, including the short gaps between letters and words.
     get writing() { return !!action || Date.now() - lastInk < 3000; },
     load(data, info) {
@@ -1258,6 +1318,8 @@ const Ink = (() => {
     smooth,
     toScreen: (x, y) => ({ x: (x - view.x) * view.z, y: (y - view.y) * view.z }),
     toWorld: (e) => { rect = null; return world(e); },
+    // Scrolls by screen pixels, for tools that drag past the edge of the page.
+    panBy: (dx, dy) => { stopMotion(); scroll(dx, dy); },
     // Several objects at once, with any records that go with them, as one undo step.
     makeObjects(list, records = []) {
       const set = list.flatMap((g) => g.strokes.map((s) => [s, s.o, g.obj.id])), add = [...list.map((g) => g.obj), ...records];
@@ -1268,6 +1330,14 @@ const Ink = (() => {
     moveStrokes(moves) {
       if (!moves.length) return;
       const op = { moves }; selection = []; apply(op); commit(op); invalidate();
+    },
+    // Moves this ink into an object that already exists, as one undo step.
+    addToObject(strokes, id) {
+      const op = { set: strokes.map((s) => [s, s.o, id]) }; selection = []; apply(op); commit(op); invalidate();
+    },
+    // New groupings ([stroke, before, after]) with the records made and removed, as one undo step.
+    regroup(set, add, del) {
+      const op = { set, add, del }; selection = []; apply(op); commit(op); invalidate();
     },
     makeObject(obj) {
       const set = selection.map((s) => [s, s.o, obj.id]);
@@ -1287,7 +1357,7 @@ const Ink = (() => {
       const mid = groups.map(([a, b]) => (a + b) / 2), half = (mid[mid.length - 1] - mid[0]) / (mid.length - 1) / 2;
       const edges = [mid[0] - half, ...mid.slice(1).map((v, i) => (v + mid[i]) / 2), mid[mid.length - 1] + half];
       const kind = axis === 'y' ? 'Row' : 'Column';
-      const made = mid.map((_, i) => ({ id: uid(), t: 'obj', name: `${kind} ${i + 1}`, cat: kind, tags: '', label: '', created: Date.now() + i }));
+      const made = mid.map((_, i) => Model.create({ id: uid(), name: `${kind} ${i + 1}`, cat: kind, created: Date.now() + i }));
       const set = [], used = new Set();
       for (const s of page.items) {
         if (s.t === 'obj' || s.o) continue;
@@ -1314,6 +1384,8 @@ const Ink = (() => {
     putObject(obj) {
       const i = page.items.findIndex((s) => s.id === obj.id);
       if (i > -1) page.items[i] = obj; else page.items.push(obj); // new records, such as sheet rows
+      hid = null; // the next line must see the new state
+      if (obj.hide && selection.some(off)) { selection = selection.filter((s) => !off(s)); hooks.state(); }
       hooks.change(); invalidate();
     },
     dropObject(id) {
@@ -1326,20 +1398,22 @@ const Ink = (() => {
       if (!del.length) return;
       page.items = page.items.filter((s) => !del.includes(s)); selection = []; const op = { del }; commit(op); invalidate(); hooks.state(); deleted('object', op);
     },
-    focusObject(id) {
-      selection = page.items.filter((s) => s.o === id);
-      if (selection.length) { const b = union(selection); view.x = b.x0 - 60; view.y = b.y0 - 100; clamp(); }
+    focusObject(id, move = true) {
+      const ids = [].concat(id);
+      selection = page.items.filter((s) => ids.includes(s.o) && !off(s));
+      if (move && selection.length) { const b = union(selection); view.x = b.x0 - 60; view.y = b.y0 - 100; clamp(); }
       invalidate(); hooks.state();
     },
     header(info) { header = info; invalidate(); },
     filter(ids) { only = ids; invalidate(); },
     get tagMode() { return tagMode; },
+    quietTags(on) { quiet = on; invalidate(); },
     setTagMode(mode) { tagMode = mode; try { localStorage.setItem('inknotes.objectTags', mode); } catch { /* private mode */ } invalidate(); },
-    finishText, invalidate, replay, paint, bounds, lassoed, cursor: () => cursor(),
+    finishText, invalidate, replay, paint, bounds, cursor: () => cursor(),
     // Adds copies of a template's ink and text to the page (undoable).
     stamp(items) {
       if (!page || !items.length) return;
-      const add = this.remap(JSON.parse(JSON.stringify(items)), () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7));
+      const add = this.remap(JSON.parse(JSON.stringify(items)), Model.uid);
       page.items.push(...add); commit({ add }); invalidate();
     },
     // Changes from another device: [[itemId or 'template', value or null]].
@@ -1365,23 +1439,18 @@ const Ink = (() => {
       rect = null;
       if (!page) return 0;
       finishText();
-      const pt = world(e), box = selection.length && union(selection);
-      if (!(box && pt.x >= box.x0 && pt.x <= box.x1 && pt.y >= box.y0 && pt.y <= box.y1)) {
-        const hit = [...page.items].reverse().find((s) => s.t !== 'obj' && near(s, pt, 8 / view.z));
-        selection = hit ? (hit.o ? page.items.filter((s) => s.o === hit.o) : [hit]) : [];
-        invalidate(); hooks.state();
-      }
+      const pt = world(e);
+      if (!selectedAt(pt)) { selection = partAt(pt, 8 / view.z) || []; invalidate(); hooks.state(); }
       return selection.length;
     },
-    selectAll() { if (!page) return; selection = page.items.filter((s) => s.t !== 'obj'); invalidate(); hooks.state(); },
-    copySelection() { if (selection.length) clip = JSON.stringify(selection); },
+    selectAll() { if (!page) return; selection = page.items.filter((s) => s.t !== 'obj' && !off(s)); invalidate(); hooks.state(); },
+    copySelection() { if (selection.length) clip = JSON.stringify({ ink: selection, objects: wholeObjects(selection) }); },
     get canPaste() { return !!clip; },
     paste(e) {
       rect = null;
       if (!page || !clip) return;
-      const add = JSON.parse(clip).map((s) => { delete s.id; delete s.o; s.box = null; return s; }), from = union(add), to = world(e);
-      add.forEach((s) => shift(s, to.x - from.x0, to.y - from.y0));
-      page.items.push(...add); selection = add; commit({ add }); invalidate(); hooks.state();
+      const { ink, objects } = JSON.parse(clip), from = union(ink), to = world(e);
+      addCopies(ink, objects, to.x - from.x0, to.y - from.y0); hooks.state();
     },
     textAt(e) { rect = null; if (page) editText(world(e)); },
     deleteSelection() {
@@ -1390,8 +1459,7 @@ const Ink = (() => {
     },
     duplicateSelection() {
       if (!selection.length) return;
-      const add = selection.map((s) => { const c = JSON.parse(JSON.stringify(s)); delete c.id; delete c.o; shift(c, 30, 30); return c; });
-      page.items.push(...add); selection = add; commit({ add }); invalidate();
+      addCopies(JSON.parse(JSON.stringify(selection)), wholeObjects(selection), 30, 30); hooks.state();
     },
     // False when there is nothing to change, so the caller can treat the tap as a normal one.
     recolorSelection(color = settings.color) {

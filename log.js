@@ -1,5 +1,6 @@
 // Diagnostic log: daily files on desktop (app\data\logs), IndexedDB on the web. Everything is redacted first.
-const Log = (() => {
+import { Bus } from './events.js';
+export const Log = (() => {
   const files = window.logFiles;
   let retention = Number(localStorage.getItem('inknotes_log_retention') ?? 30);
   const db = files ? null : new Promise((ok, no) => {
@@ -35,6 +36,7 @@ const Log = (() => {
     const entry = { time: new Date().toISOString(), level, source, kind, message: redact(message) };
     if (files) files.write(entry);
     else tx('readwrite', (s) => { s.add(entry); }).catch(console.warn);
+    queueMicrotask(() => Bus.emit('log'));
   }
   async function read(limit) {
     if (files) return files.read(limit);

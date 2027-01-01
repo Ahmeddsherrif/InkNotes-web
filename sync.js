@@ -1,5 +1,8 @@
+import { Store } from './store.js';
+import { Log } from './log.js';
+import { Ink } from './ink.js';
 // Apps Script sync: passcode + e-mailed code, a field-by-field queue that survives offline, newest edit wins.
-const Sync = (() => {
+export const Sync = (() => {
   const $ = (id) => document.getElementById(id);
   const BATCH = 200 * 1024; // characters per request: a weak connection still makes progress
   const FIELDS = ['kind', 'name', 'parent', 'order', 'color', 'template', 'created', 'fav', 'edited', 'labels', 'pin', 'group', 'trash', 'note'];
@@ -147,14 +150,14 @@ const Sync = (() => {
   function flatten(tree) {
     const out = {};
     const text = (o) => o.labels?.join('\n');
-    const page = (p, parent, order, trash = p.trash) => { out[p.id] = { kind: 'page', name: p.title, parent, order, created: p.created, labels: text(p), pin: p.pin, trash }; };
+    const page = (p, parent, order, trash = p.trash) => { out[p.id] = { kind: 'page', name: p.title, parent, order, created: p.created, labels: text(p), cat: p.cat, pin: p.pin, trash }; };
     const section = (s, parent, order, trash = s.trash) => {
-      out[s.id] = { kind: 'section', name: s.name, parent, order, color: s.color, template: s.template, group: s.group, labels: text(s), trash };
+      out[s.id] = { kind: 'section', name: s.name, parent, order, color: s.color, template: s.template, group: s.group, labels: text(s), cat: s.cat, trash };
       s.pages.forEach((p, k) => page(p, s.id, k));
     };
-    const group = (g, parent, order, trash = g.trash) => { out[g.id] = { kind: 'group', name: g.name, parent, order, group: g.group, labels: text(g), trash }; };
+    const group = (g, parent, order, trash = g.trash) => { out[g.id] = { kind: 'group', name: g.name, parent, order, group: g.group, labels: text(g), cat: g.cat, trash }; };
     const book = (n, order, trash = n.trash) => {
-      out[n.id] = { kind: 'book', name: n.name, order, labels: text(n), trash };
+      out[n.id] = { kind: 'book', name: n.name, order, labels: text(n), cat: n.cat, trash };
       (n.groups || []).forEach((g, j) => group(g, n.id, j));
       n.sections.forEach((s, j) => section(s, n.id, j));
     };
@@ -217,7 +220,7 @@ const Sync = (() => {
     // Is this group chain inside the given trashed group, with nothing trashed separately in between?
     const under = (gid, root) => { for (let n = 0; gid && n < 50; n++) { if (gid === root) return true; if (!records[gid] || records[gid].trash > 0) return false; gid = records[gid].group; } return false; };
     const extra = (r, keys) => Object.fromEntries(keys.filter((k) => r[k] !== undefined).map((k) => [k, r[k]]));
-    const marks = (r) => r.labels !== undefined && { labels: r.labels.split('\n').filter(Boolean) };
+    const marks = (r) => ({ ...(r.labels !== undefined && { labels: r.labels.split('\n').filter(Boolean) }), ...(r.cat && { cat: r.cat }) });
     const group = ([id, g]) => ({ id, name: g.name, ...extra(g, ['group', 'trash']), ...marks(g) });
     const page = ([id, p]) => ({ id, title: p.name, created: p.created, ...extra(p, ['pin', 'trash']), ...marks(p) });
     const section = ([id, s]) => ({ id, name: s.name, color: s.color, template: s.template, ...extra(s, ['group', 'trash']), ...marks(s), pages: of('page', id).map(page) });

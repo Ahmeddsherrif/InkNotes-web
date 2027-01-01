@@ -1,3 +1,9 @@
+import { Bus } from './events.js';
+import { Log } from './log.js';
+import { Sync } from './sync.js';
+import { Ink } from './ink.js';
+import { Inbox } from './inbox.js';
+import { Account } from './account.js';
 /* logs.js: Activity log page and Settings dialog (same as Sync Hub). */
 (()=>{
 const $=s=>document.querySelector(s);
@@ -359,7 +365,7 @@ const clearLogs=async()=>{
   try{const result=await desk.clearLogs();LOGS.entries=[];LOGS.truncated=false;renderLogs();toast(`Cleared ${result.removed} log file${result.removed===1?'':'s'}`,true)}
   catch(e){toast('Could not clear logs: '+e.message)}};
 $('#logs-clear').onclick=clearLogs;$('#logs-trash').onclick=clearLogs;
-setInterval(()=>{if(!$('#logs').hidden&&LOGS.follow&&Date.now()-LOGS.lastLoad>=(LOGS.limit>10000?15000:1900))loadLogs()},2000);   // big scales poll gently
+let logDue=0;Bus.on('log',()=>{if(logDue||$('#logs').hidden||!LOGS.follow)return;logDue=setTimeout(()=>{logDue=0;loadLogs()},LOGS.limit>10000?15000:500)});   // one reload for a burst of lines
 
 /* ---------- Settings dialog ---------- */
 const sdTab=t=>{document.querySelectorAll('#sdnav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));document.querySelectorAll('.sd-pane').forEach(p=>p.classList.toggle('on',p.dataset.pane===t))};

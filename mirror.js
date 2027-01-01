@@ -1,3 +1,6 @@
+import { Store } from './store.js';
+import { Sync } from './sync.js';
+import { Log } from './log.js';
 // Desktop only: after every local save, the same files as in Google Drive are written under app\data.
 (() => {
   if (!window.mirror) return;

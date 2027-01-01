@@ -1,14 +1,14 @@
 // Page templates, drawn in page coordinates so they pan and zoom with the ink.
-const TEMPLATES = { blank: 'Blank', ruled: 'Ruled', narrow: 'Narrow ruled', grid: 'Grid', dots: 'Dot grid', cornell: 'Cornell notes', todo: 'To-do list', week: 'Weekly planner', music: 'Music staff', dark: 'Dark blank', darkgrid: 'Dark grid' };
-let darkPaper = true; // shows every paper dark, with black ink turned white
+export const TEMPLATES = { blank: 'Blank', ruled: 'Ruled', narrow: 'Narrow ruled', grid: 'Grid', dots: 'Dot grid', cornell: 'Cornell notes', todo: 'To-do list', week: 'Weekly planner', music: 'Music staff', dark: 'Dark blank', darkgrid: 'Dark grid' };
+export const Paper = { dark: true }; // shows every paper dark, with black ink turned white
 // A custom paper is a self-contained string "c|style|gap|paper|line|margin", so it syncs with its page.
-const paperString = (d) => ['c', d.style || 'blank', d.gap || 32, d.bg || '', d.line || '', d.margin ? 1 : 0].join('|');
-const parsePaper = (t) => { const [c, style, gap, bg, line, margin] = String(t).split('|'); return c === 'c' ? { style, gap: Math.max(12, +gap || 32), bg, line, margin: margin === '1' } : null; };
+export const paperString = (d) => ['c', d.style || 'blank', d.gap || 32, d.bg || '', d.line || '', d.margin ? 1 : 0].join('|');
+export const parsePaper = (t) => { const [c, style, gap, bg, line, margin] = String(t).split('|'); return c === 'c' ? { style, gap: Math.max(12, +gap || 32), bg, line, margin: margin === '1' } : null; };
 const luminance = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
-const isDark = (t) => { const c = parsePaper(t); return c?.bg ? luminance(c.bg) < 0.45 : darkPaper || String(t).startsWith('dark'); };
+export const isDark = (t) => { const c = parsePaper(t); return c?.bg ? luminance(c.bg) < 0.45 : Paper.dark || String(t).startsWith('dark'); };
 
 // view: the visible rectangle {x0,y0,x1,y1}
-function drawTemplate(g, type, view) {
+export function drawTemplate(g, type, view) {
   const custom = parsePaper(type), dark = isDark(type), line = custom?.line || (dark ? '#3a3a39' : '#c9dbe8');
   const { x0, y0, x1, y1 } = view;
   g.fillStyle = custom?.bg || (dark ? '#1f1e1d' : '#ffffff');

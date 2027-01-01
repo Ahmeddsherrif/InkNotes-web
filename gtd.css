@@ -1,0 +1,48 @@
+/* The GTD dialog. */
+dialog.gtd { width: min(600px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 24px; box-shadow: 0 30px 80px #000a; }
+dialog.gtd::backdrop { background: #0009; backdrop-filter: blur(6px); }
+.gtd header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px 12px; background: var(--raised); }
+.gtd h3 { margin: 0; font-size: 19px; }
+.gtd h4 { margin: 4px 0 0; font-size: 17px; }
+.gtd p, .gtd ul { margin: 0; }
+.gtd small, .gtd-guide { color: var(--dim); font-size: 13px; }
+.gtd progress { appearance: none; width: 100%; height: 4px; border: 0; border-radius: 4px; overflow: hidden; background: var(--line); }
+.gtd progress::-webkit-progress-bar { background: var(--line); }
+.gtd progress::-webkit-progress-value { background: var(--accent); }
+.gtd progress::-moz-progress-bar { background: var(--accent); }
+.gtd-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 20px 20px; }
+.gtd button { padding: 9px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); cursor: pointer; transition: border-color .12s, transform .12s; }
+.gtd button:hover { border-color: var(--accent); }
+.gtd button:active { transform: scale(.98); }
+.gtd button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); font-weight: 600; }
+.gtd button.gtd-x { width: 34px; height: 34px; padding: 0; border-radius: 50%; }
+.gtd button.gtd-link { border: 0; background: none; color: var(--dim); padding: 6px 2px; }
+.gtd input { flex: 1; min-width: 0; padding: 11px 14px; font-size: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); }
+.gtd input.gtd-title { flex: none; padding: 8px 14px; font-size: 14px; text-align: center; background: transparent; border-style: dashed; }
+.gtd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.gtd-hero { display: flex; justify-content: center; padding: 6px; border-radius: 16px; background: #1f1e1d; }
+.gtd-hero canvas { width: 100%; max-height: 24vh; object-fit: contain; }
+.gtd-steps { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.gtd-steps li { flex: 1; padding-top: 6px; border-top: 3px solid var(--line); color: var(--dim); font-size: 12px; }
+.gtd-steps li.past { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.gtd-steps li.on { border-color: var(--accent); color: var(--text); font-weight: 600; }
+.gtd-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.gtd button.gtd-tile { display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; border-radius: 14px; }
+.gtd-tile svg { flex: none; width: 24px; height: 24px; }
+.gtd-tile span { display: flex; flex: 1; flex-direction: column; }
+.gtd-tile kbd { margin-left: auto; font-size: 11px; opacity: .55; }
+.gtd button.gtd-tile.wide { grid-column: 1 / -1; }
+.gtd button.gtd-tile.primary small { color: inherit; opacity: .8; }
+.gtd button.gtd-tile.danger:hover { border-color: #e5675f; color: #e5675f; }
+.gtd-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.gtd footer { display: flex; justify-content: space-between; padding-top: 8px; border-top: 1px solid var(--line); }
+.gtd-ink { flex: none; align-self: flex-start; max-width: 100%; padding: 6px; border-radius: 10px; background: #1f1e1d; }
+.gtd-ink canvas { display: block; max-width: 100%; height: auto; }
+.gtd-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; }
+.gtd-text { display: flex; flex-direction: column; gap: 2px; }
+.gtd-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border: 1px solid var(--accent); border-radius: 16px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.gtd-stage { display: flex; gap: 12px; }
+.gtd-stage > i { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--panel); border: 1px solid var(--line); font-style: normal; font-size: 12px; }
+.gtd-stage > div { display: flex; flex-direction: column; gap: 6px; }
+.gtd-warn { color: #e5675f; font-weight: 600; }
+.gtd-count { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 99px; background: var(--raised); color: var(--text); font-size: 12px; line-height: 18px; }

@@ -1,5 +1,5 @@
 // Editors for a page's title, date and time, opened by double-tapping them on the page.
-const HeaderEdit = (() => {
+export const HeaderEdit = (() => {
   let current = null; // { node, done }
   const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const button = (text, cls, run) => { const b = make('button', cls, text); b.type = 'button'; b.onclick = run; return b; };

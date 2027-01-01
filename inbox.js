@@ -1,8 +1,79 @@
+import { Ink } from './ink.js';
 // Inbox rules in one place: the permanent Inbox notebook and In Basket section, automatic page names,
 // and the item changes behind moving objects from one page to another.
-const Inbox = (() => {
+export const Inbox = (() => {
   const BOOK = 'inbox', SECTION = 'in-basket';
-  const locked = (id) => id === BOOK || id === SECTION;
+  // The GTD System notebook is permanent too. Its groups, sections and lists, in the order shown:
+  const GTD = 'gtd';
+  const CONTEXTS = ['@Anywhere', '@Calls', '@Computer', '@Errands', '@Office', '@Home', '@Agendas', '@Read-Review'];
+  const contextPage = (c) => 'gtd-next-' + c.replace(/[^\w]/g, '').toLowerCase();
+  const LISTS = [ // [group id, group name, [[section id, name, colour, [[page id, title]]]]]
+    ['gtd-g-act', '1 · Do', [
+      ['gtd-next', 'Next Actions', '#3fb37f', CONTEXTS.map((c) => [contextPage(c), c])],
+      ['gtd-calendar', 'Calendar', '#e5675f', [['gtd-calendar-list', 'Calendar'], ['gtd-tickler-list', 'Tickler']]],
+      ['gtd-waiting', 'Waiting For', '#d99a3d', [['gtd-waiting-list', 'Waiting For']]]]],
+    ['gtd-g-plan', '2 · Plan', [
+      ['gtd-projects', 'Projects', '#4f8cff', [['gtd-projects-list', 'Projects list']]],
+      ['gtd-someday', 'Someday Maybe', '#a071e8', [['gtd-someday-list', 'Someday Maybe']]]]],
+    ['gtd-g-keep', '3 · Keep', [
+      ['gtd-reference', 'Reference', '#8e95a7', [['gtd-reference-list', 'General reference'], ['gtd-checklists', 'Checklists']]],
+      ['gtd-archive', 'Done', '#e0699f', [['gtd-done-list', 'Done'], ['gtd-trash-list', 'Trash']]]]]
+  ];
+  const FIXED = new Set([BOOK, SECTION, GTD, ...LISTS.flatMap(([g, , secs]) => [g, ...secs.flatMap(([s, , , pages]) => [s, ...pages.map((p) => p[0])])])]);
+  // `special` on a notebook, group, section or page marks it as built in: it cannot be renamed, moved,
+  // closed or deleted, and the lists show it apart from the person's own. A notebook's also sets its look.
+  const LOOKS = { [BOOK]: { icon: 'inbox', colour: '#ffb340' }, [GTD]: { icon: 'table', colour: '#3fb37f' } };
+  let marked = FIXED;
+  const locked = (id) => marked.has(id);
+  const collect = (list, into = []) => {
+    for (const x of list || []) { if (x.special) into.push(x.id); for (const k of ['groups', 'sections', 'pages']) collect(x[k], into); }
+    return into;
+  };
+
+  // Takes an item out of wherever it is, trashed ones included. `held` are lists already detached from the tree.
+  function pull(tree, id, ...held) {
+    const from = (list) => {
+      const i = (list || []).findIndex((x) => x.id === id);
+      if (i > -1) return list.splice(i, 1)[0];
+      for (const x of list || []) for (const k of ['groups', 'sections', 'pages']) { const found = from(x[k]); if (found) return found; }
+      return null;
+    };
+    let found = null;
+    for (const list of [...held, tree.notebooks]) found ||= from(list);
+    for (let i = 0; !found && i < (tree.bin || []).length; i++) {
+      if (tree.bin[i].item.id === id) [{ item: found }] = tree.bin.splice(i, 1);
+      else found = from([tree.bin[i].item]);
+    }
+    if (found) found.trash = 0;
+    return found;
+  }
+  // The fixed entries first and in their order; whatever the person added stays after them.
+  const ordered = (fixed, list) => [...fixed, ...(list || []).filter((x) => !fixed.includes(x))];
+  function ensureGtd(tree) {
+    const book = pull(tree, GTD) || { id: GTD, open: true, sections: [] };
+    Object.assign(book, { name: 'GTD System', open: book.open ?? true, trash: 0, special: LOOKS[GTD] });
+    const groups = [], sections = [];
+    const take = (id, ...more) => pull(tree, id, book.groups, book.sections, sections, ...more);
+    for (const [gid, gname, list] of LISTS) {
+      const group = take(gid) || { id: gid };
+      Object.assign(group, { name: gname, special: true }); if (group.group) group.group = '';
+      groups.push(group);
+      for (const [sid, name, color, pages] of list) {
+        const sec = take(sid) || { id: sid, color, template: 'blank', pages: [] };
+        Object.assign(sec, { name, group: gid, special: true });
+        const fixed = pages.map(([pid, title]) => Object.assign(take(pid, sec.pages) || { id: pid, created: Date.now() }, { title, special: true }));
+        sec.pages = ordered(fixed, sec.pages);
+        sections.push(sec);
+      }
+    }
+    // Project planning pages used to have a section of their own.
+    const support = take('gtd-support');
+    if (support) sections.find((s) => s.id === 'gtd-projects').pages.push(...support.pages);
+    book.groups = ordered(groups, book.groups);
+    book.sections = ordered(sections, book.sections);
+    tree.notebooks.splice(1, 0, book);
+    if (tree.shut) delete tree.shut[GTD];
+  }
 
   // Creates, restores or puts back whatever is missing. Safe to call after any change to the tree.
   function ensure(tree) {
@@ -23,12 +94,13 @@ const Inbox = (() => {
       if (found) { section = found; if (n.id !== BOOK) n.sections = n.sections.filter((s) => s !== found); }
     }
     book ||= { id: BOOK, open: true, sections: [] };
-    Object.assign(book, { name: 'Inbox', open: book.open ?? true, trash: 0 });
+    Object.assign(book, { name: 'Inbox', open: book.open ?? true, trash: 0, special: LOOKS[BOOK] });
     section ||= { id: SECTION, color: '#4f8cff', template: 'blank', pages: [] };
-    Object.assign(section, { name: 'In Basket', trash: 0 }); if (section.group) section.group = '';
+    Object.assign(section, { name: 'In Basket', trash: 0, special: true }); if (section.group) section.group = '';
     if (!book.sections.includes(section)) book.sections.unshift(section);
     tree.notebooks = [book, ...tree.notebooks.filter((n) => n !== book)];
     if (tree.shut) delete tree.shut[BOOK];
+    ensureGtd(tree);
     // Older automatic names get their week day.
     const rename = (node) => {
       if (!node) return;
@@ -38,6 +110,7 @@ const Inbox = (() => {
     tree.notebooks.forEach(rename); (tree.bin || []).forEach((e) => rename(e.item));
     if (tree.daily) tree.daily.day = tree.daily.day.slice(0, 8);
     arrange(tree);
+    marked = new Set(collect(tree.notebooks));
   }
 
   // In Basket is always oldest first, so the newest day is at the bottom. Year counts before month.
@@ -108,5 +181,5 @@ const Inbox = (() => {
     const day = title.slice(0, 8), n = title.split(' - ')[1];
     if (tree.daily?.day === day && tree.daily.next === Number(n) + 1) tree.daily.next = Number(n);
   }
-  return { arrange, shortcut, release, BOOK, SECTION, locked, ensure, isAuto, nextTitle, below, without };
+  return { arrange, shortcut, release, BOOK, SECTION, GTD, LISTS, CONTEXTS, contextPage, locked, ensure, isAuto, nextTitle, below, without };
 })();

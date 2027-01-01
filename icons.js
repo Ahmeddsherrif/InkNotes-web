@@ -1,6 +1,17 @@
 // Line icons for the ribbon, drawn for this app.
+export let Icons;
 (() => {
   const ICONS = {
+    az: '<path d="M7 4v16m-3-3 3 3 3-3M14 10l3-6 3 6m-5-2h4M14 14h6l-6 6h6"/>',
+    za: '<path d="M7 4v16m-3-3 3 3 3-3M14 4h6l-6 6h6M14 20l3-6 3 6m-5-2h4"/>',
+    most: '<path d="M4 6h16M4 12h11M4 18h6"/>',
+    least: '<path d="M4 6h6M4 12h11M4 18h16"/>',
+    drop: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11z"/>',
+    status: '<rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2" stroke-dasharray="3 2.500"/>',
+    letter: '<path d="m6 19 6-14 6 14M8.500 14h7"/>',
+    flat: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    empty: '<circle cx="12" cy="12" r="8" stroke-dasharray="3.500 3"/>',
+    merge: '<path d="M6 4v3c0 4 6 5 6 9v4M18 4v3c0 4-6 5-6 9"/>',
     search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
     share: '<path d="M12 15V3M8 7l4-4 4 4M8 10H5v11h14V10h-3"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M10 3h4l.5 2.500 2 1 2.500-1 2 3.500-2 1.500v3l2 1.500-2 3.500-2.500-1-2 1-.5 2.500h-4l-.5-2.500-2-1-2.500 1-2-3.500 2-1.500v-3l-2-1.500 2-3.500 2.500 1 2-1z"/>',
@@ -53,6 +64,7 @@
     eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="M4 4l16 16M9.5 6.3A10 10 0 0 1 12 6c6.5 0 10 6 10 6a17 17 0 0 1-3 3.5M6 7.8C3.3 9.6 2 12 2 12s3.5 6 10 6a10 10 0 0 0 3-.5"/>',
     eyeOnly: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><circle cx="12" cy="12" r="3.5"/>',
+    collapse: '<path d="M4 14h6v6m0-6-7 7M20 10h-6V4m0 6 7-7"/>',
     expand: '<path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/>'
   };
   // Buttons whose meaning an icon carries on its own. The words stay as the hover and screen-reader label.
@@ -62,10 +74,10 @@
     const word = WORDS[b.textContent];
     if (!word) return b;
     const label = b.title || word[1] || b.textContent;
-    b.title = label; b.setAttribute('aria-label', label); b.classList.add('ico-btn'); b.innerHTML = window.Icons.svg(word[0]);
+    b.title = label; b.setAttribute('aria-label', label); b.classList.add('ico-btn'); b.innerHTML = Icons.svg(word[0]);
     return b;
   };
-  window.Icons = { compact, svg: (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>` };
+  Icons = { compact, svg: (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>` };
   document.querySelectorAll('[data-icon]').forEach((el) => {
     el.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[el.dataset.icon]}</svg>`);
   });

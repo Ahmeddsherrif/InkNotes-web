@@ -1,0 +1,104 @@
+/* Sidebar and full screen: slide instead of snapping. */
+#books { --booksw: var(--w-books); width: var(--booksw); flex: none; }
+body.nonav #nav, body.full #nav { display: flex; margin-left: calc(-1 * var(--navw, 640px)); visibility: hidden; }
+#nav[data-depth="2"] #books { display: flex; margin-left: calc(-1 * var(--booksw)); visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  #nav, #books, .slide-col { transition: margin .28s var(--slide), translate .28s var(--slide), visibility .28s; }
+}
+
+.rrow { gap: 4px; }
+
+
+/* Phone (iPhone 13 is 390 x 844): slim top bar, tools within thumb reach, notebooks as a drawer. */
+@media (max-width: 600px) {
+  :root { --dockh: 100px; --safeb: env(safe-area-inset-bottom); }
+
+  .sd-nav:focus, .sd-nav:focus-visible { outline: none; }
+
+  main { margin-bottom: calc(var(--dockh) + var(--safeb)); }
+  #selTools { bottom: 62px; max-width: calc(100% - 16px); overflow-x: auto; }
+  #pop { left: 8px !important; right: 8px; top: auto !important; bottom: calc(var(--dockh) + var(--safeb) + 8px); width: auto; max-height: 60vh !important; }
+
+  #nav { position: absolute; top: 0; bottom: 0; left: 0; width: calc(100% - 40px); padding-bottom: 0; box-shadow: 8px 0 28px #0008; }
+  body.nonav #nav, body.full #nav { margin-left: -100%; box-shadow: none; }
+  #books { --booksw: 112px; }
+  #cols { flex: 1; min-width: 0; }
+  #sections { width: 112px; }
+  #nav[data-depth="2"] #sections { width: 132px; }
+  #pages, body.recent #pages { width: auto; flex: 1; min-width: 0; }
+  :is(#nav, .mover) .item { min-height: 46px; }
+  :is(#nav, .mover) .item.page { min-height: 66px; }
+  :is(#nav, .mover) .item > .dots { padding: 8px 6px; }
+  #nav[data-depth="3"] #pages { display: none; }
+  #nav[data-depth="3"] #books { --booksw: 170px; }
+  #nav[data-depth="3"] #sections { width: auto; flex: 1; min-width: 0; border-right: 0; }
+  /* Recent notes and Trash list pages, so that column comes back for them. */
+  body.recent #nav[data-depth="3"] #pages, body.sidemode #nav[data-depth="3"] #pages { display: flex; }
+  body.recent #nav[data-depth="3"] #books, body.sidemode #nav[data-depth="3"] #books { --booksw: 112px; }
+  body.sidemode #nav[data-depth="3"] #sections { flex: none; width: 112px; }
+  .navfoot button { min-height: 50px; padding: 0 10px; gap: 6px; }
+
+  input:not([type=checkbox], [type=range], [type=color]), select { font-size: 16px !important; }
+}
+/* Phone on its side: give the height back to the page. */
+
+/* Touch screens: no zooming in while typing (Safari does that under 16px) and no double-tap zoom. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+* { touch-action: manipulation; }
+#stage, #stage canvas, .tbar, .tgrip { touch-action: none; }
+@media (pointer: coarse) {
+  input:not([type=checkbox], [type=range], [type=color], .hd-title), select, textarea:not(.tin) { font-size: 16px !important; }
+}
+
+/* More Notebooks, as on iPad. */
+#moreDlg { width: min(580px, 94vw); max-height: min(660px, 86vh); padding: 0; overflow: hidden; border-radius: 30px; }
+#moreDlg[open] { display: flex; flex-direction: column; }
+#moreDlg header { display: grid; grid-template-columns: 90px 1fr 90px; align-items: center; padding: 14px; text-align: center; }
+#moreDlg header form div, #moreDlg header form { display: flex; }
+#moreDlg header button { padding: 9px 16px; border-radius: 99px; background: var(--hover); }
+#moreDlg h3 { font-size: 16px; }
+.more-list { overflow-y: auto; padding: 4px 8px 12px; }
+.more-list button { display: flex; align-items: center; gap: 14px; width: 100%; padding: 11px 16px; text-align: left; }
+.more-list span { display: flex; flex-direction: column; min-width: 0; }
+.more-list b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more-list small { color: var(--dim); }
+.more-list p { padding: 18px 16px 24px; text-align: center; color: var(--dim); }
+
+/* Objects column (objects.js). */
+#objs { --colw: var(--w-list); display: flex; flex: none; flex-direction: column; width: var(--colw); min-height: 0; background: var(--col2); border-left: 1px solid var(--line); }
+body.sidemode #objs { display: none; }
+/* A column on the right edge that slides shut, the mirror of the left sidebar. */
+.slide-col.shut { margin-right: calc(-1 * var(--colw)); visibility: hidden; }
+.obj-head { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.obj-title { display: flex; align-items: center; gap: 8px; }
+.obj-title b { margin-right: auto; }
+.obj-title small { color: var(--dim); }
+.obj-title button { padding: 2px 6px; font-size: 12px; color: var(--accent); }
+#objSearch { width: 100%; min-width: 0; font-size: 16px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+#objChips { max-height: 150px; overflow-y: auto; }
+#objChips h5 { margin: 4px 0 0; font-size: 11px; color: var(--dim); }
+#objChips .chip.on { background: color-mix(in srgb, var(--c) 75%, #000); color: #fff; }
+#objList { flex: 1; min-height: 0; overflow-y: auto; }
+#objList p { padding: 0 12px; font-size: 13px; color: var(--dim); }
+.obj { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 58px; padding: 6px 6px 6px 8px; border-bottom: 1px solid var(--line); border-left: 5px solid var(--c); cursor: pointer; }
+.obj:hover { background: var(--hover); }
+.obj.sel { background: var(--sel); }
+.obj canvas { flex: none; width: 66px; height: 36px; object-fit: contain; border-radius: 6px; background: #1f1e1d; }
+.obj-text { flex: 1; min-width: 0; }
+.obj-text > span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.obj > .tray { position: static; width: 100%; justify-content: flex-end; }
+#objToggle.on { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+#objClose { display: none; }
+@media (max-width: 600px) { #objs { position: absolute; inset: 0; z-index: 6; width: auto; } #objClose { display: block; } #objs.shut { margin-right: 0; translate: 100% 0; } }
+
+/* The objects view takes the whole screen. */
+#work { position: relative; }
+#sheet.dock, #sheet.dock.tall { position: absolute; inset: 0; height: auto; border: 0; border-radius: 0; z-index: 15; }
+#sheet input[type=checkbox] { width: 20px; height: 20px; }
+
+/* Inline rename */
+.inline-rename { position: fixed; z-index: 1000; box-sizing: border-box; margin: 0; padding: 0 6px; font: inherit; color: var(--text); background: var(--panel); border: 2px solid var(--accent); border-radius: 6px; outline: none; }
+
+/* The pen in use stands clearly above the others */
+@media (max-width: 600px) { #penRow .pen { touch-action: pan-x; } } /* narrow screens scroll the row; move pens from their menu */
+

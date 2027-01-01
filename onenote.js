@@ -1,7 +1,10 @@
+import { Log } from './log.js';
+import { Meta } from './meta.js';
+import { Model } from './model.js';
 // OneNote export and import (desktop app only; the PowerShell side is onenote.ps1).
-const OneNote = (() => {
+export const OneNote = (() => {
   let host = null;
-  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const uid = Model.uid;
   const COLORS = ['#4f8cff', '#a071e8', '#3fb37f', '#e0699f', '#e5675f', '#d99a3d', '#2fb3bd'];
   async function call(mode, payload, message) {
     host.busy(message);
@@ -17,6 +20,42 @@ const OneNote = (() => {
     try { await job(); } catch (e) { Log.error('OneNote failed: ' + (e?.message || e), 'onenote'); host.ask('OneNote: ' + (e?.message || e), null); }
   }
   // scope: 'page' | 'section' | 'book' | 'all'
+  // What lives outside a page's items: its labels and pin, and the colours and descriptions of
+  // every label and category used on it.
+  function extra(page, items) {
+    const used = { label: [...(page.labels || [])], category: page.cat ? [page.cat] : [] };
+    for (const s of items.filter((x) => x.t === 'obj')) {
+      used.label.push(...Meta.split(s.tags));
+      if (s.cat) used.category.push(s.cat);
+      for (const c of items.find((x) => x.sheet)?.cols || []) {
+        const value = s.row && s.f?.[c.name];
+        if (value && c.type === 'category') used.category.push(value);
+        if (value && c.type === 'labels') used.label.push(...Meta.split(value));
+      }
+    }
+    const registry = {};
+    for (const [kind, names] of Object.entries(used)) {
+      registry[kind] = [...new Set(names)].map((name) => ({ name, color: Meta.entry(kind, name)?.color || '', note: Meta.entry(kind, name)?.note || '' }));
+    }
+    return { cat: page.cat || '', labels: page.labels || [], pin: page.pin ? 1 : 0, registry };
+  }
+  // Brings those back. What is already set here wins over what the page carried.
+  function restore(page, data) {
+    if (!data) return;
+    const labels = [].concat(data.labels || []).filter(Boolean);
+    if (labels.length) page.labels = Meta.split([...(page.labels || []), ...labels].join('\n'));
+    if (data.pin) page.pin = 1;
+    if (data.cat && !page.cat) page.cat = String(data.cat);
+    for (const kind of ['label', 'category']) {
+      for (const one of [].concat(data.registry?.[kind] || [])) {
+        if (!one?.name) continue;
+        const have = Meta.ensure(kind, one.name);
+        if (!have) continue;
+        if (one.color && !have.color) have.color = one.color;
+        if (one.note && !have.note) have.note = one.note;
+      }
+    }
+  }
   const exportNotes = (scope, toFile, ids) => guard(async () => {
     await host.flush();
     const tree = host.tree(), notebooks = [];
@@ -33,7 +72,8 @@ const OneNote = (() => {
         const pages = [];
         for (const p of x.pages) {
           if ((scope === 'page' && p.id !== tree.sel.page) || (scope === 'pages' && !ids.includes(p.id))) continue;
-          pages.push({ id: p.id, title: p.title, created: p.created, ...(await host.read(p.id).then((d) => ({ items: d?.items || [], template: d?.template }))) });
+          const data = await host.read(p.id), items = data?.items || [];
+          pages.push({ id: p.id, title: p.title, created: p.created, items, template: data?.template, extra: extra(p, items) });
         }
         if (scope === 'pages' && !pages.length) continue;
         need(x.group);
@@ -89,6 +129,7 @@ const OneNote = (() => {
           let page = sec.pages.find((q) => q.id === localId(p.one) || q.id === p.ink);
           if (page) { updated++; if (map[page.id]?.dated) page.created = Date.parse(p.created) || page.created; } else { sec.pages.push(page = { id: p.ink && !tree.notebooks.some((b) => b.sections.some((s) => s.pages.some((q) => q.id === p.ink))) ? p.ink : uid(), created: Date.parse(p.created) || Date.now() }); added++; }
           page.title = p.title || 'Untitled page';
+          restore(page, p.extra);
           skipped += p.skipped || 0;
           await host.write(page.id, (p.items || []).map((i) => ({ ...i, id: i.id || uid() })), p.template || sec.template);
           if (p.color) sec.color = p.color;

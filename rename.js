@@ -1,6 +1,6 @@
 // The one inline rename editor: a text box laid over the name being changed.
 // InlineRename(el, value) resolves to the new text, or null if cancelled or unchanged.
-const InlineRename = (() => {
+export const InlineRename = (() => {
   let finish = null;
   function textRect(el) {
     const box = el.getBoundingClientRect(), text = el.firstChild;

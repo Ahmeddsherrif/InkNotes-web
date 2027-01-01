@@ -1,5 +1,6 @@
+import { Meta } from './meta.js';
 // An object as one self-contained node: its properties, ink, links and sheet rows. This is the export/import format.
-const ObjectNode = (() => {
+export const ObjectNode = (() => {
   const TYPES = { text: 'Text', number: 'Number', date: 'Date', checkbox: 'Checkbox', list: 'List', category: 'Category', labels: 'Labels' };
   const START = [{ name: 'Name', type: 'text' }, { name: 'Category', type: 'category' }, { name: 'Labels', type: 'labels' }, { name: 'Status', type: 'list', options: ['To do', 'Doing', 'Done'] }];
   const SINGLE = { category: 'cat', labels: 'tags' }; // one of each per sheet, stored where Meta renames and merges them
@@ -19,6 +20,7 @@ const ObjectNode = (() => {
     ['labels', 'tags', (v) => Meta.split(v), (v) => Meta.join(Array.isArray(v) ? v : [])],
     ['colour', 'label', text, text],
     ['hidden', 'hide', (v) => !!v, (v) => (v ? 1 : 0)],
+    ['gtd', 'gtd', text, text], // the GTD decision, as JSON text
     ['fields', 'f', (v) => ({ ...v }), (v) => Object.fromEntries(Object.entries(v || {}).map(([k, x]) => [k, text(x)]))],
     ['created', 'created', (v) => v || 0, (v) => Number(v) || Date.now()]
   ];

@@ -1,9 +1,19 @@
+import { Icons } from './icons.js';
+import { InlineRename } from './rename.js';
 // The one place for labels and categories: their names, colours, chips, picker and manager.
+// An item has at most one category and any number of labels. All of them are the person's own: none are built in.
 // Labels: `labels` on notebooks, section groups, sections and pages; `tags` text on objects.
-// Categories: tree.tcats (templates point at the id; objects keep the name in `cat`).
-const Meta = (() => {
+// Categories: `cat` (the name) on all of those; templates point at the id in tree.tcats.
+export const Meta = (() => {
   let host = null;
-  const COLOURS = ['#4f8cff', '#a071e8', '#3fb37f', '#e0699f', '#e5675f', '#d99a3d', '#2fb3bd', '#8e95a7'];
+  const COLOURS = ['#4f8cff', '#a071e8', '#3fb37f', '#e0699f', '#e5675f', '#d99a3d', '#2fb3bd', '#8e95a7', '#6c6fe0', '#7ea83a', '#d4743c', '#b65fc4'];
+  // Any other stored colour shows as the closest one in the palette.
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const snap = (hex) => {
+    if (COLOURS.includes(hex)) return hex;
+    const from = rgb(hex), far = (c) => rgb(c).reduce((n, v, i) => n + (v - from[i]) ** 2, 0);
+    return [...COLOURS].sort((a, b) => far(a) - far(b))[0];
+  };
   const WORD = { label: ['label', 'Labels'], category: ['category', 'Categories'] };
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
   const btn = (textContent, onclick, className = '', props = {}) => Icons.compact(el('button', { type: 'button', textContent, onclick, className, ...props }));
@@ -22,22 +32,32 @@ const Meta = (() => {
     (host.tree().bin || []).forEach((e) => walk(e.item));
     return out;
   }
-  const used = (kind) => (kind === 'label' ? containers().flatMap((x) => x.labels || []) : []);
+  const used = (kind) => containers().flatMap((x) => (kind === 'label' ? x.labels || [] : x.cat ? [x.cat] : []));
   const inObjects = (kind, list) => list.flatMap((r) => (kind === 'label' ? split(r.obj.tags) : [r.obj.cat || '']));
   // Registered names first, so their spelling wins.
   const names = (kind, more = []) => unique([...more, ...used(kind), ...registry(kind).map((x) => x.name)]).sort((a, b) => a.localeCompare(b));
 
   function colour(kind, name) {
     const set = entry(kind, name)?.color;
-    if (set) return set;
-    return COLOURS[[...key(name)].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 9973, 7) % COLOURS.length];
+    if (set) return snap(set);
+    return COLOURS[[...key(name)].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 9973, 7) % 8];
   }
   function chip(name, kind = 'label', tag = 'i') {
-    const c = el(tag, { className: 'chip', textContent: name });
+    const c = el(tag, { className: `chip ${kind}`, textContent: name, title: WORD[kind] ? `${WORD[kind][0]}: ${name}` : name });
     c.style.setProperty('--c', colour(kind, name));
     return c;
   }
-  const dot = (kind, name) => { const d = el('i', { className: 'meta-dot' }); d.style.background = colour(kind, name); return d; };
+  const dot = (kind, name) => { const d = el('i', { className: `meta-dot ${kind}` }); d.style.setProperty('--c', colour(kind, name)); return d; };
+  // How any item shows what it carries: the category first, then a few labels and a count of the rest, on one line.
+  function marks(cat, labels = [], max = 2) {
+    if (!cat && !labels.length) return null;
+    const rest = labels.slice(max);
+    return el('div', { className: 'chips' }, cat ? chip(cat, 'category') : null, ...labels.slice(0, max).map((n) => chip(n)),
+      rest.length ? el('i', { className: 'chip more', textContent: `+${rest.length}`, title: rest.join(', ') }) : null);
+  }
+
+  // The marks of a notebook, group, section or page (`labels`) or of an object (`tags`).
+  const marksOf = (o) => marks(o.cat, o.t === 'obj' ? split(o.tags) : o.labels || []);
 
   // Registers a name (once) and returns its entry.
   function ensure(kind, name) {
@@ -47,7 +67,7 @@ const Meta = (() => {
     if (!found) { registry(kind).push(found = { id: host.uid(), name: clean }); host.changed(); }
     return found;
   }
-  function paint(kind, name, color) { const e = ensure(kind, name); if (e) { e.color = color; host.changed(true); } }
+  function paint(kind, name, color) { const e = ensure(kind, name); if (e) { e.color = snap(color); host.changed(true); } }
 
   function describe(kind, name, note) { const e = ensure(kind, name); if (e) { e.note = note; host.changed(); } }
 
@@ -56,6 +76,7 @@ const Meta = (() => {
     const source = entry(kind, from), target = to && key(to) !== key(from) ? entry(kind, to) : null, final = target ? target.name : to;
     const swap = (list) => unique(list.flatMap((n) => (key(n) === key(from) ? (final ? [final] : []) : [n])));
     if (kind === 'label') for (const x of containers()) { if (x.labels?.some((n) => key(n) === key(from))) x.labels = swap(x.labels); }
+    else for (const x of containers()) if (x.cat && key(x.cat) === key(from)) x.cat = final || '';
     for (const r of await host.objects()) {
       const old = kind === 'label' ? split(r.obj.tags) : [r.obj.cat || ''];
       if (!old.some((n) => key(n) === key(from))) continue;
@@ -145,7 +166,7 @@ const Meta = (() => {
       const all = names(kind, inObjects(kind, objects));
       list.replaceChildren(...(all.length ? all.flatMap((name) => [
         el('div', { className: 'meta-row' },
-          btn('', () => { painting = painting === name ? '' : name; draw(); }, 'meta-dot', { title: 'Colour', ariaLabel: `Colour of ${name}` }),
+          btn('', () => { painting = painting === name ? '' : name; draw(); }, `meta-dot ${kind}`, { title: 'Colour', ariaLabel: `Colour of ${name}` }),
           el('span', {}, el('span', { textContent: name }), el('small', { textContent: usage(name) })),
           btn('Rename', async (e) => { await rename(kind, name, e.target.closest('.meta-row').querySelector('span > span')); await load(); }),
           btn('Delete', async () => { await remove(kind, name); await load(); }, 'danger')),
@@ -154,7 +175,7 @@ const Meta = (() => {
           b.style.background = c; return b;
         })) : null
       ].filter(Boolean)) : [el('p', { textContent: `No ${WORD[kind][1].toLowerCase()} yet.` })]));
-      all.length && list.querySelectorAll('.meta-row > button.meta-dot').forEach((b, i) => { b.style.background = colour(kind, all[i]); });
+      all.length && list.querySelectorAll('.meta-row > button.meta-dot').forEach((b, i) => { b.style.setProperty('--c', colour(kind, all[i])); });
     }
     async function load() { objects = await host.objects(); if (d.isConnected) draw(); }
     const create = () => { if (ensure(kind, add.value)) { add.value = ''; draw(); } };
@@ -165,5 +186,5 @@ const Meta = (() => {
     await load();
   }
 
-  return { init: (h) => { host = h; }, split, join, names, ensure, entry, colour, chip, dot, pick, manage, rename, remove, replace, paint, describe, COLOURS };
+  return { init: (h) => { host = h; }, split, join, names, ensure, entry, colour, chip, marks, marksOf, dot, pick, manage, rename, remove, replace, paint, describe, COLOURS };
 })();

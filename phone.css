@@ -4,7 +4,7 @@ body.ph { --top: env(safe-area-inset-top); --bottom: env(safe-area-inset-bottom)
 body.ph #titlebar { display: none; }
 body.ph main { margin: calc(var(--top) + 60px) 0 var(--bottom); }
 body.ph[data-screen=page] { background: var(--paper); }
-body.ph[data-mode=view] main, body.ph[data-mode=sheet] main, body.ph[data-mode=manager] main { margin-top: calc(var(--top) + 118px); }
+body.ph[data-mode=view] main, body.ph[data-mode=sheet] main, body.ph[data-mode=manager] main, body.ph[data-mode=templates] main { margin-top: calc(var(--top) + 118px); }
 
 body.ph #phHead { position: fixed; z-index: 30; top: 0; left: 0; right: 0; padding-top: var(--top); }
 body.ph:not([data-screen=page]) #phHead { background: var(--bg); }
@@ -31,7 +31,7 @@ body.ph .ph-band button { width: 40px; height: 40px; display: grid; place-items:
 body.ph #nav { position: absolute; inset: 0; z-index: 20; display: flex; width: 100%; margin: 0; padding: 0; box-shadow: none; font-size: 17px; background: var(--bg); }
 body.ph[data-screen=page] #nav { display: none; }
 body.ph:not([data-screen=page]) main { margin: 0; }
-body.ph #nav .navhead, body.ph #nav .navfoot, body.ph #nav .listbar, body.ph #recentBtn, body.ph #labelBar, body.ph #nav .item > .dots, body.ph #nav .item .tray { display: none; }
+body.ph #nav .navhead, body.ph #nav .navfoot, body.ph #nav .listbar, body.ph #recentBtn, body.ph #labelBar, body.ph :is(#nav, .mover) .item > .dots, body.ph :is(#nav, .mover) .item .tray { display: none; }
 body.ph.ph-filter[data-screen=pages] #nav #pages .listbar { display: flex; }
 body.ph #nav #books, body.ph #nav #cols, body.ph #nav #cols #sections, body.ph #nav #cols #pages, body.ph #nav #objs { display: none; }
 body.ph[data-screen=books]:not(.recent) #nav #books { display: flex; width: 100%; padding-top: calc(var(--top) + 110px); }
@@ -41,31 +41,29 @@ body.ph[data-screen=objects] #nav #cols { padding-top: calc(var(--top) + 60px); 
 body.ph[data-screen=sections] #nav #cols #sections, body.ph[data-screen=pages] #nav #cols #pages, body.ph[data-screen=books].recent #nav #cols #pages { display: flex; flex: 1; width: 100%; border: 0; background: var(--bg); }
 body.ph[data-screen=objects] #nav #objs { display: flex; position: static; flex: 1; width: 100%; translate: none; margin: 0; border: 0; }
 body.ph #bookList, body.ph #tabs, body.ph #pageList { padding-bottom: calc(var(--bottom) + 96px); }
-body.ph #nav .item { margin: 0; border-radius: 0; box-shadow: none; min-height: 58px; font-size: 17px; }
-body.ph #nav .item small, body.ph #nav .item.section .chips { display: none; }
-body.ph #nav .item.sel { background: transparent; }
-body.ph #nav .item.picked { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+body.ph :is(#nav, .mover) .item { margin: 0; border-radius: 0; box-shadow: none; min-height: 58px; font-size: 17px; }
+body.ph :is(#nav, .mover) .item small { display: none; }
+body.ph :is(#nav, .mover) .item.sel { background: transparent; }
+body.ph :is(#nav, .mover) .item.picked { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 
 body.ph #nav #bookList { background: var(--panel); }
-body.ph #nav .item.book { gap: 18px; padding-left: 18px; }
-body.ph #nav .item.book > svg { width: 30px; height: 30px; color: var(--c); }
-body.ph #books #moreBooks { padding: 16px 16px 16px 66px; font-size: 17px; }
-body.ph #trashBtn { padding: 14px 16px calc(var(--bottom) + 92px) 66px; }
+body.ph :is(#nav, .mover) .item.book { gap: 18px; padding-left: 18px; }
+body.ph :is(#nav, .mover) .item.book > svg { width: 30px; height: 30px; color: var(--c); }
 body.ph #books #bookList { padding-bottom: 0; }
 
-body.ph #nav #tabs .item.section { padding-left: calc(46px + var(--depth, 0) * 22px); }
-body.ph #nav #tabs .item.group { padding-left: calc(22px + var(--depth, 0) * 22px); gap: 8px; opacity: 1; }
-body.ph #nav #tabs .item > svg:not(.chev) { display: none; }
-body.ph #nav #tabs .item.section::after, body.ph #nav #tabs .item.group::after { display: none; }
-body.ph #nav #tabs .item.section::before, body.ph #nav #tabs .item.group::before { content: ''; position: absolute; left: calc(4px + var(--depth, 0) * 22px); top: 3px; bottom: 3px; width: 15px; border-radius: 6px 0 0 6px; background: var(--c); }
-body.ph #nav #tabs .item.group::before { left: calc(2px + var(--depth, 0) * 22px); width: 17px; background: linear-gradient(#c4c4c6 0 64%, #77777a 64% 82%, #48484a 82%); }
-body.ph #nav #tabs .item.group > svg.chev { position: relative; left: 4px; }
+body.ph :is(#nav #tabs, .mover .mv-tree) .item.section { padding-left: calc(46px + var(--depth, 0) * 22px); }
+body.ph :is(#nav #tabs, .mover .mv-tree) .item.group { padding-left: calc(22px + var(--depth, 0) * 22px); gap: 8px; opacity: 1; }
+body.ph :is(#nav #tabs, .mover .mv-tree) .item > svg:not(.chev) { display: none; }
+body.ph :is(#nav #tabs, .mover .mv-tree) .item.section::after, body.ph :is(#nav #tabs, .mover .mv-tree) .item.group::after { display: none; }
+body.ph :is(#nav #tabs, .mover .mv-tree) .item.section::before, body.ph :is(#nav #tabs, .mover .mv-tree) .item.group::before { content: ''; position: absolute; left: calc(4px + var(--depth, 0) * 22px); top: 3px; bottom: 3px; width: 15px; border-radius: 6px 0 0 6px; background: var(--c); }
+body.ph :is(#nav #tabs, .mover .mv-tree) .item.group::before { left: calc(2px + var(--depth, 0) * 22px); width: 17px; background: linear-gradient(#c4c4c6 0 64%, #77777a 64% 82%, #48484a 82%); }
+body.ph :is(#nav #tabs, .mover .mv-tree) .item.group > svg.chev { position: relative; left: 4px; }
 
-body.ph #nav .item.page.card { flex-wrap: nowrap; min-height: 90px; gap: 12px; margin: 0; padding: 10px 16px; }
-body.ph #nav .item.page.card > span { flex: 1 1 auto; min-width: 0; }
-body.ph #nav .item.page.card span { font-size: 17px; }
-body.ph #nav .item.page.card small { display: block; padding: 0; margin-top: 6px; font-size: 15px; }
-body.ph #nav .item.page.card .thumb { order: 2; width: 66px; height: 66px; }
+body.ph :is(#nav, .mover) .item.page.card { flex-wrap: nowrap; min-height: 90px; gap: 12px; margin: 0; padding: 10px 16px; }
+body.ph :is(#nav, .mover) .item.page.card > span { flex: 1 1 auto; min-width: 0; }
+body.ph :is(#nav, .mover) .item.page.card span { font-size: 17px; }
+body.ph :is(#nav, .mover) .item.page.card small { display: block; padding: 0; margin-top: 6px; font-size: 15px; }
+body.ph :is(#nav, .mover) .item.page.card .thumb { order: 2; width: 66px; height: 66px; }
 
 body.ph #phTabs { display: none; position: fixed; z-index: 30; left: 50%; translate: -50% 0; bottom: calc(var(--bottom) + 8px); width: min(340px, 92vw); height: 62px; padding: 4px; border-radius: 31px; background: color-mix(in srgb, var(--raised) 80%, transparent); border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
 body.ph:is([data-screen=books], [data-screen=sections], [data-screen=pages]) #phTabs { display: flex; }
@@ -89,7 +87,7 @@ body.ph #finger { display: none; }
 /* Search: only the field, at the top, with its results under it. */
 body.ph[data-search] #titlebar { display: block; position: static; height: 0; padding: 0; border: 0; overflow: visible; }
 body.ph[data-search] #titlebar .bar1 { display: block; position: fixed; z-index: 40; inset: 0 0 auto; height: calc(var(--top) + 60px); max-height: none; background: var(--bg); }
-body.ph[data-search] #titlebar .bar1 > :not(#brand), body.ph[data-search] #searchBtn, body.ph[data-search] #winTitle, body.ph[data-search] #titlebar .bar2 { display: none; }
+body.ph[data-search] #titlebar .bar1 > :not(#brand), body.ph[data-search] #brand .pill, body.ph[data-search] #searchBtn, body.ph[data-search] #winTitle, body.ph[data-search] #titlebar .bar2 { display: none; }
 body.ph[data-search] #brand { display: flex; position: fixed; top: calc(var(--top) + 8px); left: 12px; right: 12px; gap: 10px; }
 body.ph[data-search] #search { display: block; position: static; flex: 1; width: auto; height: 44px; border-radius: 22px; }
 body.ph[data-search] #phCancel { display: block; color: var(--accent); font-size: 17px; }
@@ -109,8 +107,8 @@ body.ph .ph-card button { display: block; width: 100%; min-height: 46px; padding
 body.ph:has(#logs:not([hidden]), #lockscreen:not([hidden])) :is(#phHead, #phTabs, #phFab) { display: none; }
 /* The wider layouts slide columns away with margins; here each screen is simply shown or not. */
 body.ph #nav :is(#books, #cols, #sections, #pages, #objs) { margin: 0; visibility: visible; opacity: 1; transition: none; }
-body.ph #nav .item.page.card { border: 0; }
-body.ph #nav .item.sel:not(.picked), body.ph #nav #tabs .item.sel:not(.picked) { box-shadow: none; border-color: transparent; }
+body.ph :is(#nav, .mover) .item.page.card { border: 0; }
+body.ph :is(#nav, .mover) .item.sel:not(.picked), body.ph :is(#nav #tabs, .mover .mv-tree) .item.sel:not(.picked) { box-shadow: none; border-color: transparent; }
 body.ph[data-search] #phHead { display: none; }
 body.ph[data-search] #titlebar { z-index: 40; }
 body.ph #titlebar #penRow { max-width: 168px; }
@@ -135,5 +133,5 @@ body.ph #phSheet.top .ph-card button { min-height: 52px; padding: 0 18px; border
 body.ph .ph-card button svg { flex: none; width: 22px; height: 22px; }
 body.ph #nav :is(#tabs, #pageList) .plus { display: none; }
 body.ph #nav #pageList:not(:has(.item))::after { content: "There aren't any pages here.\A Add a page to start taking notes."; white-space: pre-line; display: block; margin-top: 30vh; padding: 0 24px; text-align: center; line-height: 2; color: var(--dim); font-size: 15px; }
-body.ph #nav .item.page.card { position: relative; overflow: visible; transition: translate .18s; }
+body.ph :is(#nav, .mover) .item.page.card { position: relative; overflow: visible; transition: translate .18s; }
 body.ph .ph-del { position: absolute; left: calc(100% + 8px); top: 12px; bottom: 12px; width: 80px; border-radius: 14px; background: #ff3b30; color: #fff; font-size: 15px; font-weight: 600; }

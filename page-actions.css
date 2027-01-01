@@ -1,0 +1,32 @@
+/* Page cards: quick actions instead of a thumbnail */
+#nav .item.page.card { position: relative; }
+#nav .item.page.card small { padding-right: 128px; }
+.tray { position: absolute; right: 6px; bottom: 6px; display: flex; gap: 2px; }
+.tray button { display: grid; place-items: center; width: 30px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--dim); cursor: pointer; }
+.tray button svg { width: 16px; height: 16px; }
+.tray button:hover, .tray button:focus-visible, .tray button.on { background: var(--raised); color: var(--text); }
+.tray button.del:hover, .tray button.del:focus-visible { color: #ff6b6b; }
+
+#undoBox { position: fixed; right: calc(16px + env(safe-area-inset-right, 0px)); align-items: flex-end; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 100; display: flex; flex-direction: column; gap: 8px; }
+#undoBox > div { display: flex; align-items: center; gap: 12px; max-width: min(380px, 100vw - 32px); padding: 8px 8px 8px 14px; background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px #0006; }
+#undoBox span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#undoBox > div button { font: inherit; font-weight: 600; color: var(--accent); background: none; border: 0; border-radius: 6px; padding: 4px 8px; cursor: pointer; }
+#undoBox > div button.x { color: var(--dim); }
+/* iPad and iPhone: always shown, finger-sized, on their own row so they never cover the preview */
+@media (pointer: coarse) {
+  #nav .item.page.card { flex-wrap: wrap; row-gap: 2px; }
+  #nav .item.page.card > span { flex: 1 1 100%; }
+  #nav .item.page.card small { padding-right: 0; }
+  .tray { position: static; width: 100%; justify-content: flex-end; gap: 6px; }
+  .tray button { width: 44px; height: 40px; }
+  .tray button svg { width: 19px; height: 19px; }
+  #undoBox > div button { min-width: 44px; min-height: 40px; }
+}
+
+/* Objects tab: name tag switch and the picked chip */
+.rrow .seg .obj-modes { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.rrow .seg .obj-modes button { height: 28px; min-width: 0; padding: 0 10px; font-size: 12.5px; }
+.rrow .seg button.obj-picked { font-size: 12.5px; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+#objList .obj.picked { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+#nav .item.cut, #objList .obj.cut { opacity: .5; }
+

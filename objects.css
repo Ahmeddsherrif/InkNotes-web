@@ -1,0 +1,21 @@
+/* Objects tab: the same flat row as the other tabs, with hairlines between groups. */
+.rrow[data-tab="objects"] .seg[hidden] { display: none; }
+.rrow[data-tab="objects"] .seg small.obj-cap { display: none; }
+.rrow[data-tab="objects"] .seg button:disabled { opacity: .35; }
+.rrow[data-tab="objects"] .seg .obj-modes { padding: 0; background: none; }
+.rrow .seg input.obj-gap { width: 56px; margin-left: 4px; padding: 0 6px; text-align: center; }
+#boxHint { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 16px); padding: 8px 16px; border-radius: 99px; z-index: 15; font-size: 13px; pointer-events: none; }
+
+
+/* Object cards: a large picture, then the name and an eye that shows or hides the object. */
+#nav #objList .obj canvas { height: 80px; background: #1f1e1d; }
+#nav #objList .obj-text > span { font-weight: 600; }
+#nav #objList .obj-text small { display: block; font-size: 11px; color: var(--dim); }
+#nav #objList .obj input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 28px; height: 28px; margin: 0; border: 0; cursor: pointer; background: var(--dim); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='2.8'/%3E%3Cpath d='M4 20L20 4'/%3E%3C/svg%3E") center / 19px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='2.8'/%3E%3Cpath d='M4 20L20 4'/%3E%3C/svg%3E") center / 19px no-repeat; }
+#nav #objList .obj input[type=checkbox]:checked { background: var(--accent); -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='2.8'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='2.8'/%3E%3C/svg%3E"); }
+#nav #objList .obj input[type=checkbox]:hover { background: var(--text); }
+#nav #objList .obj input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); }
+#nav #objList .obj.off { border-style: dashed; cursor: default; }
+#nav #objList .obj.off:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+#nav #objList .obj.off canvas { opacity: .45; filter: grayscale(1); }
+#nav #objList .obj.off .obj-text > span { color: var(--dim); }

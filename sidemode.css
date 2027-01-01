@@ -1,0 +1,59 @@
+/* ---- the sidebar lent to a view (sidemode.js): the bar under the header and what is put away ---- */
+#sideBar { --tone: var(--accent); display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 14px; background: color-mix(in srgb, var(--tone) 14%, var(--bg)); border-block: 1px solid color-mix(in srgb, var(--tone) 40%, transparent); }
+.side-title { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 160px; }
+.side-title svg { flex: none; width: 22px; height: 22px; color: var(--tone); }
+.side-title b { display: block; font-size: 15px; }
+.side-title small { display: block; font-size: 12px; color: var(--dim); }
+.side-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#sideBar button { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: 18px; font-size: 13px; background: color-mix(in srgb, var(--text) 9%, transparent); }
+#sideBar button svg { flex: none; width: 16px; height: 16px; }
+#sideBar button.side-main { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+
+body.sidemode :is(#library, #recentBtn, #labelBar, #bookDots, #objToggle, #pageCount) { display: none !important; }
+body:not(.sidemode) :is(#sideObjs, #sideObjToggle) { display: none; }
+/* every mode: the header's tabs and tools are put away, and the banner takes the ribbon's place */
+body.sidemode :is(#rtabs, #quickPage, #searchBtn, #search, #export, #more) { display: none !important; }
+/* the tabs are hidden, so the buttons have to be held in the right-hand column */
+body.sidemode #actions { grid-column: 3; }
+body.sidemode.ph #titlebar .bar2 { display: none !important; }
+@media (max-width: 600px) { body.sidemode #titlebar .bar2 { display: none !important; } }
+@media (min-width: 601px) { body.sidemode:not(.ph) #titlebar .bar2 { visibility: hidden; } }
+#sideObjs .side-obj.tagged { box-shadow: inset 3px 0 var(--tag); }
+#sideObjs { --colw: var(--w-list); display: flex; flex: none; flex-direction: column; width: var(--colw); min-height: 0; background: var(--col2); border-left: 1px solid var(--line); }
+#sideObjList { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; }
+#sideObjToggle.on { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+#sideObjs .side-obj { position: relative; display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--text) 3%, transparent); cursor: pointer; }
+#sideObjs .side-obj:hover { background: var(--hover); }
+#sideObjs .side-obj.sel { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+#sideObjs .side-obj canvas { width: 100%; height: 68px; object-fit: contain; }
+#sideObjs .side-obj span { padding-inline: 4px 28px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12.5px; }
+#sideObjs .side-obj small { padding-inline: 4px; font-size: 11px; color: var(--dim); }
+#sideObjs .side-obj .untag { position: absolute; right: 6px; bottom: 6px; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border-radius: 50%; opacity: .55; }
+#sideObjs .side-obj .untag:hover { opacity: 1; background: var(--hover); }
+#sideObjs .side-obj .untag svg { width: 13px; height: 13px; }
+@media (max-width: 600px) { #sideObjs, #sideObjToggle { display: none !important; } }
+body.ph :is(#sideObjs, #sideObjToggle, .side-head) { display: none !important; }
+.side-none { padding: 18px 14px; text-align: center; font-size: 13px; color: var(--dim); }
+
+/* The banner lies over the ribbon, so opening it never pushes the page down. */
+@media (min-width: 601px) {
+  body:not(.ph) #sideBar { --ribbon: 52px; position: relative; z-index: 7; box-sizing: border-box; flex-wrap: nowrap; height: var(--ribbon); margin-top: calc(-1 * var(--ribbon)); padding-block: 0; overflow-x: auto; scrollbar-width: none; }
+  body:not(.ph) .side-title :is(b, small) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+  body:not(.ph) #sideBar :is(button, label) { flex: none; white-space: nowrap; }
+  body:not(.ph) .side-acts { flex-wrap: nowrap; }
+}
+@media (min-width: 601px) and (max-height: 500px) and (pointer: coarse) { body:not(.ph) #sideBar { --ribbon: 44px; } }
+
+@media (max-width: 600px) {
+  #sideBar { gap: 6px; padding: 6px 8px; }
+  .side-title { min-width: 0; }
+  #sideBar button { padding: 0 11px; }
+  .side-acts { width: 100%; justify-content: flex-end; }
+}
+
+/* iPhone: the bar takes the place of the bottom tabs, within thumb reach. */
+body.ph #sideBar { position: fixed; z-index: 35; left: 0; right: 0; bottom: 0; padding-bottom: calc(6px + var(--bottom)); }
+body.ph.sidemode :is(#phTabs, #phFab, .ph-pill, .ph-seg, .ph-band button, .ph-avatar) { display: none !important; }
+body.ph.sidemode :is(#bookList, #tabs, #pageList) { padding-bottom: 140px; }
+body.ph.sidemode :is(#nav, .mover) .item small { display: block; }
+body.ph.sidemode[data-screen=books]:not(.recent) #nav #books { display: flex; width: 100%; padding-top: calc(var(--top) + 60px); }

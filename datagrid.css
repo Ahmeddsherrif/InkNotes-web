@@ -1,0 +1,36 @@
+/* datagrid.js: the sheet used by Labels and Categories. */
+.dg { --rule: color-mix(in srgb, var(--text) 7%, transparent); flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0 20px 20px; }
+.dg-title { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 18px 4px 14px; }
+.dg-title h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+.dg-title small { padding: 2px 10px; border-radius: 99px; background: var(--rule); color: var(--dim); font-size: 12px; font-weight: 600; }
+.dg-hint { margin: 0 0 0 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--dim); font-size: 12px; }
+#manager .dg-hint { padding: 0; }
+.dg-scroll { flex: 0 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; border: 1px solid var(--rule); border-radius: 18px; background: var(--col3); box-shadow: 0 10px 30px #0002; }
+.dg-line { display: grid; grid-template-columns: 48px var(--cols) 64px; align-items: stretch; min-height: 52px; }
+.dg-cell { position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 10px; }
+.dg-check, .dg-end { justify-content: center; padding-inline: 4px; }
+.dg-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.dg-c-count { justify-content: flex-end; font-variant-numeric: tabular-nums; color: var(--dim); }
+.dg-head { position: sticky; top: 0; z-index: 3; min-height: 40px; background: var(--col3); border-bottom: 1px solid var(--rule); color: var(--dim); font-size: 12px; font-weight: 600; }
+.dg-head .glyph { flex: none; overflow: visible; }
+.dg-head span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dg-grip { position: absolute; z-index: 1; top: 0; bottom: 0; right: -6px; width: 12px; cursor: col-resize; touch-action: none; }
+.dg-grip::after { content: ''; position: absolute; top: 11px; bottom: 11px; left: 5px; width: 2px; border-radius: 2px; background: color-mix(in srgb, var(--text) 16%, transparent); }
+.dg-grip:is(:hover, :focus-visible, .on)::after { top: 6px; bottom: 6px; background: var(--accent); }
+.dg-body .dg-line + .dg-line { border-top: 1px solid var(--rule); }
+.dg-group { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 16px 0; color: var(--dim); font-size: 12px; }
+#manager .dg-group button { padding: 2px 4px; font-weight: 600; }
+#manager .dg-group .danger { margin-left: auto; font-weight: 400; }
+.dg-add { position: sticky; bottom: 0; z-index: 3; margin: 0; padding: 0; background: var(--col3); border-top: 1px solid var(--rule); min-height: 62px; cursor: text; }
+.dg-add::before { content: ''; position: absolute; inset: 6px; border: 1.5px dashed color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 13px; background: color-mix(in srgb, var(--accent) 5%, transparent); pointer-events: none; }
+.dg-add:focus-within::before { border-style: solid; border-color: var(--accent); }
+.dg-add .dg-cell { padding-block: 12px; }
+@container (max-width: 900px) {
+  .dg-head .g-down { display: none; }
+  .dg-cell { padding-inline: 8px; }
+}
+@container (max-width: 640px) {
+  .dg { padding: 0 6px 8px; }
+  .dg-line { grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1.2fr) 48px; }
+  .dg-line > :is(.dg-c-use, .dg-c-count), .dg-head > :is(.dg-c-use, .dg-c-count), .dg-grip, .dg-hint { display: none; }
+}

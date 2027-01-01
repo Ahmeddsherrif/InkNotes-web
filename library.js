@@ -1,8 +1,19 @@
-// Template manager, built for a large and changing collection: categories, favourites, search, filters, bulk actions.
+import { Icons } from './icons.js';
+import { Store } from './store.js';
+import { Paper, TEMPLATES, paperString, parsePaper } from './templates.js';
+import { Ink } from './ink.js';
+import { Log } from './log.js';
+import { Meta } from './meta.js';
+import { Model } from './model.js';
+import { View } from './view.js';
+import { Bus } from './events.js';
+// The Templates tab: a view over the page (like the sheet), with its commands in the top row. Built for a large and changing collection: categories, favourites, search, filters, bulk actions.
 // Metadata is in tree.templates / tree.tcats; each template's paper and ink is stored (and synced) like a page, under its id.
-const Library = (() => {
-  const dlg = document.getElementById('tplDlg');
-  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+export const Library = (() => {
+  const view_ = document.getElementById('tplView');
+  const leavePanel = () => View.setTab('draw');
+  let wanted = null, ribbon = null;
+  const uid = Model.uid;
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
   const btn = (text, onclick, className = '', props = {}) => Icons.compact(el('button', { type: 'button', textContent: text, onclick, className, ...props }));
   const select = (options, value, onchange, props = {}) => { const s = el('select', props, ...options.map(([v, textContent]) => el('option', { value: v, textContent }))); s.value = value; s.onchange = () => onchange(s.value); return s; };
@@ -10,7 +21,7 @@ const Library = (() => {
   const STYLES = [['blank', 'Plain'], ['ruled', 'Lines'], ['grid', 'Grid'], ['dots', 'Dots']];
   const pref = (key, fallback) => localStorage.getItem('inknotes.tpl.' + key) || fallback;
   const setPref = (key, value) => localStorage.setItem('inknotes.tpl.' + key, value);
-  let host = null, scope = 'all', picked = 'blank', query = '', style = 'any', marked = new Set(), selecting = false, parts = null, watcher = null;
+  let host = null, scope = 'all', picked = 'blank', query = '', style = 'any', marked = new Set(), selecting = false, parts = null, watcher = null, back = null, watching = null;
   const content = new Map(), thumbs = new Map();
 
   const all = () => (host.tree().templates ||= []);
@@ -49,20 +60,24 @@ const Library = (() => {
     if (!(await host.ask(`Clear the version history of “${t.name}”? The template stays as it is now.`, null))) return;
     forget(t.id); await host.write(t.id, await data(t.id)); forget(t.id); save();
   }
-  async function edit(t) { await commit(t.id); dlg.close(); host.edit(t); }
+  async function edit(t) { await commit(t.id); leavePanel(); host.edit(t); }
+  // An edit started outside this dialog returns to where it came from.
+  const leaveTo = () => { const go = back; back = null; go?.(); return !!go; };
   // OK or Next in the editor.
   async function done(id, next) {
     const t = byId(id);
     if (t) { await commit(id); t.edited = Date.now(); host.save(); }
     const list = [...all()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     if (next && list.length) return edit(list[(list.findIndex((x) => x.id === id) + 1) % list.length]);
-    await open(); picked = t ? id : 'blank'; refresh();
+    if (leaveTo()) return;
+    open(t ? id : 'blank');
   }
   // Puts the template back as it was when the editor opened.
   async function cancel(id) {
     const last = (await versions(id)).pop()?.ver;
     if (last) await write(id, { template: last.paper, items: last.items });
-    await open(); picked = id; refresh();
+    if (leaveTo()) return;
+    open(id);
   }
   // What a new page gets from a section's default.
   async function fresh(key) {
@@ -97,6 +112,12 @@ const Library = (() => {
     const name = await host.ask('Category name', 'New category');
     return name ? Meta.ensure('category', name) : null;
   }
+  async function savePage() {
+    const p = host.page(), name = p && await host.ask('Template name', host.title());
+    if (name) await create(name, p.template, JSON.parse(JSON.stringify(p.items)));
+  }
+  const setCategory = (t) => Meta.pick({ kind: 'category', title: `Category for ${t.name}`, selected: cats().some((c) => c.id === t.cat) ? [catName(t.cat)] : [],
+    onChange: ([v]) => { const now = byId(t.id); if (now) { now.cat = v ? Meta.ensure('category', v).id : ''; save(); } } });
   function move(ids, cat) {
     for (const id of ids) { const t = byId(id); if (t && !t.builtIn) t.cat = cat; }
     save();
@@ -131,7 +152,7 @@ const Library = (() => {
     Ink.paint(g, { x0: 0, y0: 0, x1: w / scale, y1: canvas.height / 2 / scale }, d.items, d.template, {});
   }
   async function thumb(img, t) {
-    const key = `${t.id}|${t.edited || 0}|${darkPaper}`;
+    const key = `${t.id}|${t.edited || 0}|${Paper.dark}`;
     if (!thumbs.has(key)) {
       const c = el('canvas', { width: 360, height: 260 });
       draw(c, await data(t.id));
@@ -203,9 +224,16 @@ const Library = (() => {
       return c;
     };
     parts.list.className = `tm-list ${view}`;
-    parts.list.replaceChildren(...(list.length ? list.map(card) : [el('p', { className: 'tm-empty', textContent: query ? 'No template matches your search.' : 'Nothing here yet. Create a template or save a page as one.' })]));
+    // Everything, unsearched, is laid out by category.
+    let shownCards;
+    if (scope === 'all' && !query) {
+      const of = (t) => (t.builtIn ? 'Built in' : catName(t.cat));
+      const names = ['Built in', ...[...cats()].map((c) => c.name).sort((a, b) => a.localeCompare(b)), 'Uncategorised'];
+      shownCards = [...new Set(names)].flatMap((name) => { const own = list.filter((t) => of(t) === name); return own.length ? [el('h6', { className: 'list-group tm-group', textContent: `${name} (${own.length})` }), ...own.map(card)] : []; });
+    } else shownCards = list.map(card);
+    parts.list.replaceChildren(...(list.length ? shownCards : [el('p', { className: 'tm-empty', textContent: query ? 'No template matches your search.' : 'Nothing here yet. Create a template or save a page as one.' })]));
     parts.list.scrollTop = scroll;
-    parts.count.textContent = `${list.length} shown`;
+    parts.count.textContent = `${list.length} ${list.length === 1 ? 'template' : 'templates'}`;
   }
   function renderBulk() {
     parts.bulk.hidden = !selecting;
@@ -221,7 +249,7 @@ const Library = (() => {
   async function use(t) {
     const d = await data(t.id);
     if (!host.page()) return host.ask('Open a page first.', null);
-    touch(t.id); dlg.close(); host.apply(d.template, d.items);
+    touch(t.id); leavePanel(); host.apply(d.template, d.items);
     Log.audit(`Applied template “${t.name}” to the page`, 'templates');
   }
   let shownDetails = 0;
@@ -259,8 +287,8 @@ const Library = (() => {
           changed(); await write(t.id, { template: page.template, items: JSON.parse(JSON.stringify(page.items)) }); save();
         }, '', { disabled: !page }),
         btn('Duplicate', () => duplicate(t)), btn('Export', () => exportFile([t.id])), btn('Delete', () => destroy([t.id]), 'danger'))];
-      const things = d.items.filter((s) => s.t === 'obj' && !s.row && !s.sheet);
-      if (things.length) manage.push(el('h4', { textContent: `Objects (${things.length})` }), el('div', { className: 'chips' }, ...things.map((o) => Meta.chip(o.name || 'Unnamed', 'category'))));
+      const things = d.items.filter(Model.isObject);
+      if (things.length) manage.push(el('h4', { textContent: `Objects (${things.length})` }), el('div', { className: 'chips' }, ...things.map((o) => Meta.chip(o.name || 'Unnamed', 'plain'))));
       manage.push(el('h4', { textContent: 'Versions' }), ...(history.length ? history.map(({ ver }, i) => el('div', { className: 'tm-version' },
         el('span', { textContent: `v${ver.n}, ${new Date(ver.at).toLocaleString()}` }), i ? btn('Restore', () => restore(t, ver)) : el('small', { textContent: 'Latest' })))
         : [el('small', { textContent: 'A version is saved each time you edit.' })]),
@@ -269,46 +297,62 @@ const Library = (() => {
     parts.details.replaceChildren(...[canvas, t.builtIn ? el('h3', { textContent: t.name }) : btn('✎ Edit template', () => edit(t), 'primary'), ...meta,
       el('div', { className: 'tm-actions' },
         btn('Use on this page', () => use(t), 'primary', { disabled: !page }),
-        btn('New page from this', () => { touch(t.id); dlg.close(); host.newPage(key); }, 'soft', { disabled: !sec }),
+        btn('New page from this', () => { touch(t.id); leavePanel(); host.newPage(key); }, 'soft', { disabled: !sec }),
         sec ? btn(`Default for “${sec.name}”`, () => { sec.template = key; save(); }, 'soft') : null,
         sec ? btn('Change paper on all pages in section', async () => {
-          if (await host.ask(`Change the paper of every page in “${sec.name}”? Your ink stays.`, null)) { dlg.close(); Log.audit(`Changed the paper of section “${sec.name}”`); await host.applySection(d.template); }
+          if (await host.ask(`Change the paper of every page in “${sec.name}”? Your ink stays.`, null)) { leavePanel(); Log.audit(`Changed the paper of section “${sec.name}”`); await host.applySection(d.template); }
         }, 'soft') : null),
       ...paper, ...manage, t.builtIn ? el('div', { className: 'tm-actions' }, btn('Duplicate', () => duplicate(t))) : null].filter(Boolean));
   }
   function refresh() {
-    if (!dlg.open) return;
+    watching?.();
+    if (view_.hidden || !parts) return;
     renderSide(); renderBulk(); renderList(); renderDetails();
   }
+  // The commands sit in the top row, like those of every other tab.
+  function buildRibbon() {
+    const search = el('input', { type: 'search', placeholder: 'Search templates', ariaLabel: 'Search templates', oninput: () => { query = search.value; renderList(); } });
+    const seg = (label, ...kids) => { const s = el('div', { className: 'seg' }, ...kids); s.setAttribute('role', 'group'); s.setAttribute('aria-label', label); return s; };
+    const button = (text, run, className = '', title = text) => el('button', { type: 'button', textContent: text, onclick: run, className, title });
+    const label = () => (pref('view', 'grid') === 'grid' ? 'List view' : 'Grid view');
+    const layout = button(label(), () => { setPref('view', pref('view', 'grid') === 'grid' ? 'list' : 'grid'); layout.textContent = label(); renderList(); });
+    ribbon = { search };
+    document.querySelector('.rrow[data-tab="templates"]').append(
+      seg('Create', button('＋ New', () => create('New template', 'blank', []), 'primary'), button('Save page', savePage, '', 'Save this page as a template')),
+      seg('Find', search),
+      seg('View', select([['name', 'Name'], ['edited', 'Recently edited'], ['used', 'Recently used'], ['created', 'Newest']], pref('sort', 'name'), (v) => { setPref('sort', v); renderList(); }, { title: 'Sort by' }),
+        layout, button('Select', () => { selecting = !selecting; marked.clear(); refresh(); })),
+      seg('Files', button('Import', importFile), button('Export all', () => exportFile(all().map((t) => t.id)))));
+  }
   function build() {
-    const search = el('input', { type: 'search', placeholder: `Search templates  ( / )`, value: query, oninput: () => { query = search.value; renderList(); } });
-    const view = btn(pref('view', 'grid') === 'grid' ? 'List view' : 'Grid view', () => { setPref('view', pref('view', 'grid') === 'grid' ? 'list' : 'grid'); view.textContent = pref('view', 'grid') === 'grid' ? 'List view' : 'Grid view'; renderList(); });
-    parts = { side: el('nav', { className: 'tm-side' }), list: el('div'), details: el('aside'), bulk: el('div', { className: 'tm-bulk', hidden: true }), count: el('small'), search };
+    parts = { side: el('nav', { className: 'tm-side' }), list: el('div'), details: el('aside'), bulk: el('div', { className: 'tm-bulk', hidden: true }), count: el('small') };
     const chips = el('div', { className: 'tm-chips' });
     const paint = () => chips.replaceChildren(...[['any', 'Any paper'], ...STYLES, ['ink', 'With content']].map(([v, label]) => btn(label, () => { style = v; paint(); renderList(); }, style === v ? 'on' : '')));
     paint();
-    dlg.replaceChildren(
-      el('header', {}, el('h2', { textContent: 'Templates' }), search,
-        btn('＋ New', () => create('New template', 'blank', []), 'primary'),
-        btn('Save page', async () => { const p = host.page(); const name = await host.ask('Template name', host.title()); if (name) await create(name, p.template, JSON.parse(JSON.stringify(p.items))); }, 'soft', { disabled: !host.page(), title: 'Save this page as a template' }),
-        btn('Import', importFile), btn('Export all', () => exportFile(all().map((t) => t.id))),
-        btn('✕', () => dlg.close())),
-      el('div', { className: 'tm-body' }, parts.side,
-        el('section', { className: 'tm-main' },
-          el('div', { className: 'tm-tools' }, chips, parts.count,
-            select([['name', 'Name'], ['edited', 'Recently edited'], ['used', 'Recently used'], ['created', 'Newest']], pref('sort', 'name'), (v) => { setPref('sort', v); renderList(); }, { title: 'Sort by' }),
-            view, btn('Select', () => { selecting = !selecting; marked.clear(); refresh(); })),
-          parts.bulk, parts.list),
-        parts.details));
+    view_.replaceChildren(el('div', { className: 'tm-body' }, parts.side,
+      el('section', { className: 'tm-main' }, el('div', { className: 'tm-tools' }, chips, parts.count), parts.bulk, parts.list),
+      parts.details));
   }
-  dlg.addEventListener('keydown', (e) => { if (e.key === '/' && !/INPUT|SELECT/.test(e.target.tagName)) { e.preventDefault(); parts.search.focus(); } });
-  async function open() {
+  view_.addEventListener('keydown', (e) => {
+    e.stopPropagation(); // typing here never triggers editor shortcuts
+    if (e.key === '/' && !/INPUT|SELECT/.test(e.target.tagName)) { e.preventDefault(); ribbon.search.focus(); }
+  });
+  // Opens the tab, optionally at one template.
+  function open(pick) { wanted = typeof pick === 'string' ? pick : null; View.setTab('templates'); }
+  async function show() {
     await host.flush();
-    content.clear(); selecting = false; marked.clear();
-    const def = String(host.section()?.template || '');
-    picked = byId(def.slice(2)) ? def.slice(2) : 'blank';
-    build(); if (!dlg.open) dlg.showModal(); refresh();
+    if (View.tab !== 'templates') return;
+    back = null; content.clear(); selecting = false; marked.clear();
+    const def = String(host.section()?.template || '').slice(2);
+    picked = byId(wanted) ? wanted : byId(def) ? def : 'blank'; wanted = null;
+    if (!ribbon) buildRibbon();
+    build(); view_.hidden = false; document.body.classList.add('tplview'); refresh();
   }
+  function hide() {
+    if (view_.hidden) return;
+    view_.hidden = true; document.body.classList.remove('tplview'); watcher?.disconnect();
+  }
+  Bus.on('open', () => { if (!view_.hidden) renderDetails(); });
   // Templates made by the earlier version move into the new layout once.
   async function init(h) {
     host = h;
@@ -323,11 +367,13 @@ const Library = (() => {
     }
     if (old.length) { host.save(); Log.info(`Moved ${old.length} template(s) to the new library`, 'templates'); }
   }
-  return { init, open, done, cancel, fresh, forget, refresh, importFile, exportAll: () => exportFile(all().map((t) => t.id)) };
+  // What the Tags tab needs to know about templates.
+  const shelf = { list: () => [...all()], watch: (run) => { watching = run; } };
+  return { shelf, init, open, show, hide, done, cancel, fresh, forget, refresh, importFile, exportAll: () => exportFile(all().map((t) => t.id)) };
 })();
 
 // Vector PDF: the same drawing code renders into SVG, then the browser prints it.
-const Pdf = (() => {
+export const Pdf = (() => {
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const n = (v) => Math.round(v * 100) / 100;
   // The part of the canvas API that the page painter uses.
@@ -359,8 +405,8 @@ const Pdf = (() => {
   }
   // Light paper prints best; each long page is split into A4 sheets.
   function build(pages) {
-    const sheets = [], wasDark = darkPaper;
-    darkPaper = false;
+    const sheets = [], wasDark = Paper.dark;
+    Paper.dark = false;
     try {
       for (const page of pages) {
         const boxes = page.items.filter((s) => s.t !== 'obj').map(Ink.bounds);
@@ -374,7 +420,7 @@ const Pdf = (() => {
           sheets.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 ${n(rect.y0)} ${n(W)} ${n(H)}">${out.map((o) => o.raw || `<path d="${o.d}" ${o.attrs}/>`).join('')}</svg>`);
         }
       }
-    } finally { darkPaper = wasDark; }
+    } finally { Paper.dark = wasDark; }
     return sheets.join('');
   }
   async function save(pages, name) {

@@ -1,5 +1,6 @@
-// Row behaviour shared by the sidebar's pages and objects: the quick icon tray and the row menu gesture.
-const RowKit = (() => {
+import { Icons } from './icons.js';
+// Row behaviour shared by the sidebar's pages and objects: the quick icon tray.
+export const RowKit = (() => {
   function button(icon, title, cls, run) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = `dots ${cls}`; b.title = title; b.setAttribute('aria-label', title); b.innerHTML = Icons.svg(icon);
@@ -18,20 +19,5 @@ const RowKit = (() => {
     ].filter(Boolean));
     return bar;
   }
-  // Right-click, or a finger held still (iPad sends no contextmenu of its own).
-  function menuGesture(el, open) {
-    let timer = 0, held = false, x = 0, y = 0;
-    const stop = () => clearTimeout(timer);
-    el.addEventListener('pointerdown', (e) => {
-      stop(); held = false;
-      if (e.pointerType === 'mouse' || e.target.closest('button, input')) return;
-      x = e.clientX; y = e.clientY;
-      timer = setTimeout(() => { held = true; open(x, y); }, 500);
-    });
-    el.addEventListener('pointermove', (e) => { if (Math.hypot(e.clientX - x, e.clientY - y) > 8) stop(); });
-    for (const name of ['pointerup', 'pointercancel']) el.addEventListener(name, stop);
-    el.addEventListener('contextmenu', (e) => { e.preventDefault(); stop(); if (!held) open(e.clientX, e.clientY); });
-    el.addEventListener('click', (e) => { if (held) { held = false; e.stopImmediatePropagation(); } }, true);
-  }
-  return { tray, menuGesture };
+  return { tray };
 })();

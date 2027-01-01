@@ -16,4 +16,4 @@
   ];
   const redact = (v) => RULES.reduce((s, [re, to]) => s.replace(re, to), String(v == null ? '' : v));
   if (typeof module !== 'undefined' && module.exports) module.exports = redact; else root.redact = redact;
-})(this);
+})(globalThis);
