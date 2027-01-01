@@ -7,8 +7,10 @@ const Manager = (() => {
   const has = (list, name) => list.some((n) => key(n) === key(name));
   const DRAG = 'text/x-inkmeta';
   const WORD = { label: ['label', 'Labels'], category: ['category', 'Categories'] };
-  let host, box, side, main, grid, search, adder, noteIn, tools, colourIn, order, panelBtn;
-  let filter = 'all', panel = false, coloured = false;
+  let host, box, side, main, grid, search, adder, noteIn, tools, colourIn, rows, ghost, panelBtn;
+  let panel = false, coloured = false;
+  const closed = new Set(); // collapsed groups
+  const COLS = 'inknotes.managerColumns';
   let kind = 'label', active = '', mode = 'tagged', sort = 'name', records = [], timer = 0, run = 0;
   const selected = new Set(), open = new Set();
 
@@ -74,7 +76,7 @@ const Manager = (() => {
       if (coloured) Meta.paint(kind, m.name, colourIn.value);
       if (noteIn.value.trim()) Meta.describe(kind, m.name, noteIn.value.trim());
     }
-    adder.value = noteIn.value = search.value = ''; filter = 'all'; coloured = false; active = made[0].name; draw(); adder.focus();
+    adder.value = noteIn.value = search.value = ''; closed.delete('unused'); coloured = false; active = made[0].name; draw(); adder.focus(); ghost.scrollIntoView({ block: 'nearest' });
   }
   async function removeMany(list) {
     if (!list.length || !(await host.ask(`Delete ${list.length} ${list.length === 1 ? WORD[kind][0] : WORD[kind][1].toLowerCase()} everywhere? Your notes, objects and templates stay.`, null))) return;
@@ -175,8 +177,8 @@ const Manager = (() => {
     title.ondblclick = rename;
     line.append(pick, swatch, el('div', { className: 'mgr-name' }, title), note,
       el('div', { className: 'mgr-use' }, ...(found.length ? [...types].map(([t, n]) => el('i', { textContent: plural(n, t) })) : [el('small', { textContent: 'Unused' })])),
-      el('div', { className: 'mgr-tools' }, btn('Rename', rename),
-        btn('Delete', async () => { if (await Meta.remove(kind, name)) { selected.delete(name); if (key(active) === key(name)) active = ''; await load(); } }, 'danger')));
+      el('div', { className: 'mgr-tools' }, btn('✎', rename, '', `Rename ${name}`),
+        btn('✕', async () => { if (await Meta.remove(kind, name)) { selected.delete(name); if (key(active) === key(name)) active = ''; await load(); } }, 'danger', `Delete ${name}`)));
     line.dataset.name = name;
     line.style.setProperty('--c', colour);
     line.onclick = (e) => { if (!e.target.closest('button, input')) select(name); };
@@ -184,19 +186,41 @@ const Manager = (() => {
     line.ondragstart = (e) => { e.dataTransfer.setData(DRAG, JSON.stringify({ kind, names: kind === 'label' && selected.has(name) ? [...selected] : [name] })); e.dataTransfer.effectAllowed = 'copy'; if (!panel || mode !== 'all') setTimeout(() => { panel = true; mode = 'all'; layout(); drawSide(); }); };
     return line;
   }
+  // Column widths: drag a divider, double-click it to reset. Remembered on this device.
+  function widths(next) {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(COLS)) || {}; } catch { /* nothing saved */ }
+    if (next) { saved = { ...saved, ...next }; try { localStorage.setItem(COLS, JSON.stringify(saved)); } catch { /* storage is full or off */ } }
+    for (const id of ['name', 'use']) {
+      if (saved[id]) main.style.setProperty(`--w-${id}`, `${saved[id]}px`); else main.style.removeProperty(`--w-${id}`);
+    }
+  }
+  function grip(id, side_, title) {
+    const g = el('i', { className: `mgr-grip ${side_}`, title });
+    g.ondblclick = () => widths({ [id]: 0 });
+    g.onpointerdown = (e) => {
+      e.preventDefault(); g.setPointerCapture(e.pointerId);
+      const head = main.querySelector('.mgr-columns'), cell = head.children[id === 'name' ? 2 : 4];
+      const from = e.clientX, start = cell.getBoundingClientRect().width, max = Math.max(120, head.clientWidth - 480);
+      const at = (ev) => Math.round(Math.min(id === 'name' ? max : 420, Math.max(110, start + (id === 'name' ? 1 : -1) * (ev.clientX - from))));
+      g.onpointermove = (ev) => main.style.setProperty(`--w-${id}`, `${at(ev)}px`);
+      g.onpointerup = (ev) => { g.onpointermove = g.onpointerup = null; widths({ [id]: at(ev) }); };
+    };
+    return g;
+  }
   function layout() {
     side.hidden = !panel;
     panelBtn.classList.toggle('on', panel);
   }
   function draw() {
     if (box.hidden) return;
-    const all = names(), items = everything(), uses = new Map(all.map((n) => [n, items.filter((it) => has(marks(it), n))]));
+    const all = names(), items = everything(), found = new Map();
+    for (const it of items) for (const k of new Set(marks(it).map(key))) { if (!found.has(k)) found.set(k, []); found.get(k).push(it); }
+    const uses = new Map(all.map((n) => [n, found.get(key(n)) || []]));
     if (active && !has(all, active)) active = '';
     for (const n of [...selected]) if (!all.includes(n)) selected.delete(n);
     const q = key(search.value);
-    const FILTERS = [['all', 'All', () => true], ['used', 'In use', (n) => uses.get(n).length > 0], ['unused', 'Unused', (n) => !uses.get(n).length]];
-    const test = FILTERS.find(([id]) => id === filter)[2];
-    const list = all.filter((n) => test(n) && (key(n).includes(q) || key(Meta.entry(kind, n)?.note || '').includes(q)));
+    const list = all.filter((n) => key(n).includes(q) || key(Meta.entry(kind, n)?.note || '').includes(q));
     if (sort.startsWith('used')) list.sort((a, b) => uses.get(b).length - uses.get(a).length);
     if (sort.endsWith('-desc')) list.reverse();
     for (const b of main.querySelectorAll('.mgr-kinds button')) {
@@ -204,25 +228,34 @@ const Manager = (() => {
       b.classList.toggle('on', k === kind);
       b.querySelector('b').textContent = Meta.names(k, records.flatMap((r) => (k === 'label' ? Meta.split(r.obj.tags) : [r.obj.cat || '']))).length;
     }
-    order.value = sort;
-    adder.placeholder = `New ${WORD[kind][0]} name (commas add several)`;
+    adder.placeholder = `New ${WORD[kind][0]}`;
     search.placeholder = `Search ${WORD[kind][1].toLowerCase()}`;
     const shown = list.filter((n) => selected.has(n)).length;
     const every = el('input', { type: 'checkbox', checked: !!list.length && shown === list.length, indeterminate: shown > 0 && shown < list.length, disabled: !list.length, ariaLabel: 'Select all', onchange: (e) => { list.forEach((n) => (e.target.checked ? selected.add(n) : selected.delete(n))); draw(); } });
-    const unused = all.filter((n) => !uses.get(n).length);
-    const bulk = selected.size
-      ? [el('small', { textContent: `${selected.size} selected` }),
-        selected.size > 1 ? btn('Merge…', (e) => merge(e.currentTarget)) : null,
-        btn('Colour…', (e) => pickColour(e.currentTarget, '', [...selected])),
-        btn('Delete', () => removeMany([...selected]), 'danger'),
-        btn('Clear selection', () => { selected.clear(); draw(); })]
-      : [...FILTERS.map(([id, text, fn]) => btn(`${text} ${all.filter(fn).length}`, () => { filter = id; draw(); }, id === filter ? 'mgr-chip on' : 'mgr-chip')),
-        unused.length && filter === 'unused' ? btn('Delete all unused', () => removeMany(unused), 'danger') : null];
-    tools.replaceChildren(...bulk.filter(Boolean));
+    tools.hidden = !selected.size;
+    tools.replaceChildren(...[el('small', { textContent: `${selected.size} selected` }),
+      selected.size > 1 ? btn('Merge…', (e) => merge(e.currentTarget)) : null,
+      btn('Colour…', (e) => pickColour(e.currentTarget, '', [...selected])),
+      btn('Delete', () => removeMany([...selected]), 'danger'),
+      btn('Clear selection', () => { selected.clear(); draw(); })].filter(Boolean));
     const column = (text, id) => btn(text + (sort === id ? ' ↑' : sort === `${id}-desc` ? ' ↓' : ''), () => { sort = sort === id ? `${id}-desc` : id; draw(); }, 'mgr-col', `Sort by ${text.toLowerCase()}`);
-    main.querySelector('.mgr-columns').replaceChildren(every, el('span'), column('Name', 'name'), el('span', { textContent: 'Description' }), column('Used on', 'used'), el('span'));
+    main.querySelector('.mgr-columns').replaceChildren(every, el('span'), column('Name', 'name'),
+      el('span', { className: 'mgr-desc' }, el('span', { textContent: 'Description' }), grip('name', 'left', 'Resize name column')),
+      el('span', { className: 'mgr-used' }, grip('use', 'left', 'Resize used on column'), column('Used on', 'used')), el('span'));
     const top = grid.scrollTop;
-    grid.replaceChildren(...(list.length ? list.map((n) => row(n, uses.get(n))) : [el('p', { textContent: q || filter !== 'all' ? 'Nothing matches. Clear the search or choose All.' : `No ${WORD[kind][1].toLowerCase()} yet. Type a name above and press Enter.` })]));
+    // Two groups, each collapsible: what is on something, and what is not.
+    const group = (id, title, names_) => {
+      if (!names_.length) return [];
+      const shut = closed.has(id);
+      const head = el('div', { className: 'mgr-group' },
+        btn(`${shut ? '▸' : '▾'} ${title}`, () => { if (!closed.delete(id)) closed.add(id); draw(); }, 'mgr-toggle'),
+        el('small', { textContent: String(names_.length) }),
+        id === 'unused' && !q ? btn('Delete all', () => removeMany(names_), 'danger') : null);
+      return [head, ...(shut ? [] : names_.map((n) => row(n, uses.get(n))))];
+    };
+    rows.replaceChildren(...(list.length
+      ? [...group('used', 'In use', list.filter((n) => uses.get(n).length)), ...group('unused', 'Unused', list.filter((n) => !uses.get(n).length))]
+      : [el('p', { textContent: q ? 'Nothing matches that search.' : `No ${WORD[kind][1].toLowerCase()} yet. Type in the row below and press Enter.` })]));
     grid.scrollTop = top;
     layout(); drawSide();
   }
@@ -241,7 +274,7 @@ const Manager = (() => {
       load();
     }, 250);
   }
-  const setKind = (k) => { if (k === kind) return; kind = k; active = ''; filter = 'all'; coloured = false; selected.clear(); search.value = ''; draw(); };
+  const setKind = (k) => { if (k === kind) return; kind = k; active = ''; coloured = false; selected.clear(); search.value = ''; draw(); };
 
   function show() {
     box.hidden = false; document.body.classList.add('mgrview');
@@ -258,8 +291,6 @@ const Manager = (() => {
     side = el('aside', { className: 'mgr-side', hidden: true }, el('header', {}, el('h3'), shut), el('nav', {}, ...modes), el('div', { className: 'mgr-list' }));
     const kinds = Object.keys(WORD).map((k) => { const b = btn(WORD[k][1], () => setKind(k)); b.dataset.kind = k; b.append(el('b')); return b; });
     search = el('input', { type: 'search', ariaLabel: 'Search', oninput: () => draw() });
-    order = el('select', { ariaLabel: 'Sort by', onchange: (e) => { sort = e.target.value; draw(); } },
-      ...[['name', 'Name A to Z'], ['name-desc', 'Name Z to A'], ['used', 'Most used'], ['used-desc', 'Least used']].map(([value, textContent]) => el('option', { value, textContent })));
     panelBtn = btn('Items', () => { panel = !panel; layout(); drawSide(); }, 'mgr-panel', 'Show or hide the items panel');
     colourIn = el('input', { type: 'color', value: '#4f8cff', title: 'Colour (automatic unless you choose)', ariaLabel: 'Colour of the new one', oninput: () => { coloured = true; } });
     const enter = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); create(); } };
@@ -270,13 +301,19 @@ const Manager = (() => {
     } });
     noteIn = el('input', { className: 'mgr-newnote', placeholder: 'Description (optional)', ariaLabel: 'Description', maxLength: 200, onkeydown: enter });
     tools = el('div', { className: 'mgr-bulk' });
-    grid = el('div', { className: 'mgr-grid' });
+    // The ghost row: always last in the list, so adding happens where the new one will appear.
+    // It is kept outside the rows, so a redraw never takes the cursor out of it.
+    rows = el('div');
+    ghost = el('div', { className: 'mgr-ghost', onclick: (e) => { if (e.target === ghost || e.target.tagName === 'SPAN' || e.target.tagName === 'SMALL') adder.focus(); } },
+      el('span', { className: 'mgr-plus', textContent: '＋' }), colourIn, adder, noteIn,
+      el('small', { textContent: 'Enter to add. Commas add several.' }), btn('Add', create, 'primary'));
+    grid = el('div', { className: 'mgr-grid' }, rows, ghost);
     main = el('div', { className: 'mgr-main' },
-      el('div', { className: 'mgr-head' }, el('div', { className: 'mgr-kinds' }, ...kinds), search, order, panelBtn),
-      el('div', { className: 'mgr-add' }, colourIn, adder, noteIn, btn('Add', create, 'primary')),
+      el('div', { className: 'mgr-head' }, el('div', { className: 'mgr-kinds' }, ...kinds), search, panelBtn),
       tools, el('div', { className: 'mgr-table' }, el('div', { className: 'mgr-columns' }), grid));
     box = el('section', { id: 'manager', hidden: true, ariaLabel: 'Manage labels and categories' }, main, side);
     box.addEventListener('keydown', (e) => e.stopPropagation()); // typing here never triggers editor shortcuts
+    widths();
     document.querySelector('main').append(box);
   }
   return { init, open: show, close, refresh, get isOpen() { return !!box && !box.hidden; } };

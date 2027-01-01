@@ -53,10 +53,10 @@
     return chain;
   }
   const saveTree = () => { keepPrefs(); serial(async () => { await Store.set('tree', tree); await Sync.trackTree(tree); }); };
-  Ink.hooks.change = () => { ObjectPanel.refresh(); dirty = [openId, Ink.page]; since ||= Date.now(); clearTimeout(timer); timer = setTimeout(idleFlush, Math.max(0, Math.min(2000, since + 20000 - Date.now()))); };
+  Ink.hooks.change = () => { ObjectPanel.refresh(); dirty = [openId, Ink.page]; since ||= Date.now(); clearTimeout(timer); timer = setTimeout(idleFlush, Math.max(0, Math.min(3000, since + 60000 - Date.now()))); };
   Ink.hooks.draft = (data) => { dirty = [openId, data]; clearTimeout(timer); timer = setTimeout(flush, 500); };
-  // Waits for a pause in writing, but never leaves work unsaved for much more than 20 seconds.
-  function idleFlush() { if (Ink.busy || (Ink.writing && Date.now() - since < 20000)) timer = setTimeout(idleFlush, 400); else flush(); }
+  // Waits for a pause in writing, but never leaves work unsaved for much more than a minute.
+  function idleFlush() { if (Ink.busy || (Ink.writing && Date.now() - since < 60000)) timer = setTimeout(idleFlush, 400); else flush(); }
   addEventListener('pagehide', () => { Ink.finishText(); flush().then(Sync.flush); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { Ink.finishText(); flush().then(Sync.flush); window.desktop?.flush(); } });
   navigator.storage?.persist?.();
@@ -1431,6 +1431,8 @@
     $('zoom').textContent = `${Math.round(Ink.zoom * 100)}%`;
   }
   Ink.hooks.state = () => { state(); Sheet.sync(); ObjectPanel.refresh(); };
+  // Called on every frame of a zoom, so it only updates the number.
+  Ink.hooks.zoom = () => { $('zoom').textContent = `${Math.round(Ink.zoom * 100)}%`; };
   Ink.hooks.removed = (what, items, revert) => {
     const id = openId;
     Undo.show(`Deleted ${what}`, async () => {

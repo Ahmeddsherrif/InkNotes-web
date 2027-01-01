@@ -28,3 +28,11 @@ h4 { text-transform: none; letter-spacing: 0; font-size: 12px; }
 .chip { border-radius: 99px; }
 
 * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 18%, transparent) transparent; }
+
+/* Touch screens: a square, unclipped page is cheaper for Safari to redraw under the Pencil. */
+@media (pointer: coarse) { #stage { border-radius: 0; border-width: 1px 0 0; } }
+
+/* Speed: panels open at once (a sliding sidebar made the page redraw on every frame), and no live blur. */
+#nav, #books, .slide-col, .bar1 { transition: none !important; }
+#selTools, #menu, .float { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+#menu, #selTools { background: var(--raised) !important; }

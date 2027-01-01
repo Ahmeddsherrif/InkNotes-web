@@ -349,6 +349,10 @@ dialog.mfa .row.end{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px
 .up-meta small, .up-pop small, #o_update_s, .up-status, #o_past small { color: var(--dim); }
 .up-notes { padding-left: 18px; margin-top: 6px; line-height: 1.7; }
 #o_update { align-self: flex-start; }
+.up-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.up-actions[hidden] { display: none; }
+#o_check { padding: 7px 14px; border: 1px solid var(--line); }
+#o_last { color: var(--dim); }
 #o_past details { padding: 10px 2px; border-bottom: 1px solid var(--line); }
 #o_past summary { cursor: pointer; }
 #o_past summary span { margin: 0 10px; }

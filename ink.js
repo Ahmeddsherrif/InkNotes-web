@@ -29,7 +29,7 @@ const Ink = (() => {
   // The page itself takes a finger back sooner than the buttons do, so scrolling can follow writing at once.
   const penOnPage = () => Date.now() - lastPen < (penDown ? 1500 : 120);
   const capture = (id) => { try { stage.setPointerCapture(id); } catch { /* the pointer already ended */ } };
-  const hooks = { change() {}, state() {}, header() {}, draft() {}, removed() {} };
+  const hooks = { change() {}, state() {}, zoom() {}, header() {}, draft() {}, removed() {} };
   let clip = '';
 
   let rect = null; // cached while a stroke is being drawn
@@ -200,8 +200,29 @@ const Ink = (() => {
     bg.restore();
   }
 
-  function render() {
-    frame = 0; replaying++;
+  // Zooming and scrolling a full page: slide and scale a picture of the last sharp frame instead of redrawing
+  // every stroke on every frame, then redraw sharply once the movement pauses.
+  const still_ = document.createElement('canvas');
+  let sharpView = null, sharpPage = null, shownView = null, cached = false, heavy = false, settle = 0;
+  function sharpen() { clearTimeout(settle); settle = 0; render(true); }
+  function reuse() {
+    if (!heavy || !sharpView || page !== sharpPage || editing || only || selection.length || (action && action.tool !== 'pan')) return false;
+    if (view.x === shownView.x && view.y === shownView.y && view.z === shownView.z) return false; // the ink changed, not the view
+    const s = view.z / sharpView.z, dx = (sharpView.x - view.x) * view.z * dpr, dy = (sharpView.y - view.y) * view.z * dpr;
+    if (s < 0.6 || s > 1.8 || Math.abs(dx) > base.width * 0.4 || Math.abs(dy) > base.height * 0.4) return false; // too far from the picture
+    if (!cached) { still_.width = base.width; still_.height = base.height; still_.getContext('2d').drawImage(base, 0, 0); cached = true; }
+    replaying++; clearLive(); setTransform(bg);
+    paint(bg, { x0: view.x, y0: view.y, x1: view.x + W / view.z, y1: view.y + H / view.z }, []); // paper for the newly shown edges
+    bg.setTransform(1, 0, 0, 1, 0, 0); bg.drawImage(still_, dx, dy, still_.width * s, still_.height * s);
+    shownView = { ...view }; updateBars();
+    clearTimeout(settle); settle = setTimeout(sharpen, 110);
+    return true;
+  }
+
+  function render(sharp) {
+    frame = 0;
+    if (sharp !== true && page && reuse()) return;
+    clearTimeout(settle); settle = 0; replaying++;
     bg.setTransform(1, 0, 0, 1, 0, 0); bg.clearRect(0, 0, base.width, base.height);
     clearLive();
     if (!page) return;
@@ -213,6 +234,8 @@ const Ink = (() => {
     overlay();
     if (editing) placeEditor();
     updateBars();
+    sharpView = { ...view }; shownView = { ...view }; sharpPage = page; cached = false;
+    heavy = page.items.reduce((n, s) => n + (s.p ? s.p.length / 3 : 10), 0) > 2500;
   }
 
   let replaying = 0;
@@ -318,7 +341,7 @@ const Ink = (() => {
     const wx = cx / view.z + view.x, wy = cy / view.z + view.y;
     view.z = Math.min(6, Math.max(0.25, z));
     view.x = wx - cx / view.z; view.y = wy - cy / view.z;
-    clamp(); invalidate(); hooks.state();
+    clamp(); invalidate(); hooks.zoom();
   }
   // Zoom glides toward its target a little every frame, like OneNote, instead of jumping.
   const GLIDE = 45; // ms time constant: higher is slower and softer
@@ -808,6 +831,7 @@ const Ink = (() => {
   const pressure = (e) => (e.pointerType === 'pen' ? curve(e.pressure || 0.5) : 0.5); // mouse and finger draw evenly
 
   function start(e) {
+    if (settle) sharpen(); // write on the sharp page, never under a redraw that is still due
     const pt = world(e);
     let tool = settings.tool;
     if (e.pointerType === 'pen' && (e.buttons & 32 || e.button === 5)) tool = 'eraser'; // tablet eraser end
@@ -861,9 +885,9 @@ const Ink = (() => {
     if (e.pointerType === 'mouse' || s.c === 'rainbow') return;
     let next = (e.getPredictedEvents?.() || []).slice(0, 3).map(world);
     if (!next.length && last && e.timeStamp > last.t) { // no prediction from the browser: carry the speed on
-      const k = Math.min(2, 16 / (e.timeStamp - last.t));
+      const k = Math.min(2.5, 22 / (e.timeStamp - last.t));
       let dx = (at.x - last.x) * k, dy = (at.y - last.y) * k;
-      const far = Math.hypot(dx, dy) * view.z, cut = far > 24 ? 24 / far : 1; // never more than 24 screen pixels
+      const far = Math.hypot(dx, dy) * view.z, cut = far > 32 ? 32 / far : 1; // never more than 32 screen pixels
       next = [{ x: at.x + dx * cut, y: at.y + dy * cut }];
     }
     const pts = [{ x: s.p[n - 3], y: s.p[n - 2] }, at, ...next], w = s.w * (0.35 + 1.3 * s.p[n - 1]);
@@ -875,7 +899,7 @@ const Ink = (() => {
   }
 
   function move(e) {
-    const events = e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e];
+    const merged = e.getCoalescedEvents?.(), events = merged?.length ? merged : [e];
     if (action.tool === 'pan') {
       track(e.clientX - action.last.x, e.clientY - action.last.y);
       view.x -= (e.clientX - action.last.x) / view.z; view.y -= (e.clientY - action.last.y) / view.z;
@@ -906,8 +930,8 @@ const Ink = (() => {
       const s = action.stroke, before = s.p.length / 3;
       for (const ev of events) {
         const raw = world(ev), n = s.p.length;
-        // Light stabiliser: removes hand and digitiser jitter without a visible lag.
-        const k = ev.pointerType === 'mouse' ? 0.55 : 0.9, f = action.f || { x: s.p[0], y: s.p[1] };
+        // The Pencil is followed exactly, with no stabiliser lag; finished strokes are still smoothed.
+        const k = ev.pointerType === 'mouse' ? 0.55 : ev.pointerType === 'pen' ? 1 : 0.9, f = action.f || { x: s.p[0], y: s.p[1] };
         const pt = { x: f.x + (raw.x - f.x) * k, y: f.y + (raw.y - f.y) * k };
         action.f = pt; action.raw = raw;
         if (Math.hypot(pt.x - s.p[n - 3], pt.y - s.p[n - 2]) * view.z < 0.4) continue;
@@ -1165,7 +1189,7 @@ const Ink = (() => {
 
   new ResizeObserver(() => {
     W = stage.clientWidth || 1; H = stage.clientHeight || 1; dpr = window.devicePixelRatio || 1;
-    ahead = null;
+    ahead = null; sharpView = null;
     for (const c of [base, live, tip]) { // one canvas pixel per screen pixel, never resampled
       c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
       c.style.width = `${c.width / dpr}px`; c.style.height = `${c.height / dpr}px`;
@@ -1182,7 +1206,7 @@ const Ink = (() => {
     get selected() { return selection.length; },
     get busy() { return !!action; },
     // True while writing, including the short gaps between letters and words.
-    get writing() { return !!action || Date.now() - lastInk < 1800; },
+    get writing() { return !!action || Date.now() - lastInk < 3000; },
     load(data, info) {
       stopMotion();
       finishText(); action = null; fx = null; page = data; header = info || {}; undo = []; redo = []; selection = [];

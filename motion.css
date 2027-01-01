@@ -2,16 +2,16 @@
 @media (prefers-reduced-motion: no-preference) {
   :root { --ease: cubic-bezier(.22, 1, .36, 1); --spring: cubic-bezier(.34, 1.4, .64, 1); --navw: 390px; }
 
-  button, .item, input, select, .card, .swatch { transition: background-color .18s var(--ease), border-color .18s var(--ease), color .18s var(--ease), box-shadow .22s var(--ease), opacity .18s var(--ease), transform .22s var(--spring), filter .18s var(--ease); }
+  button, .item, input, select, .card, .swatch { transition: background-color .08s var(--ease), border-color .08s var(--ease), color .08s var(--ease), box-shadow .1s var(--ease), opacity .08s var(--ease), transform .1s var(--spring), filter .08s var(--ease); }
   button:active:not(:disabled) { transform: scale(.94); transition-duration: .06s; }
   .item:active { transform: scale(.98); }
-  .item .dots { transition: opacity .18s var(--ease), visibility .18s; }
+  .item .dots { transition: opacity .08s var(--ease), visibility .08s; }
   .card:hover { transform: translateY(-2px); }
 
   /* dialogs rise in and fade out */
-  dialog { opacity: 0; transform: translateY(14px) scale(.96); transition: opacity .22s var(--ease), transform .3s var(--ease), overlay .22s allow-discrete, display .22s allow-discrete; }
+  dialog { opacity: 0; transform: translateY(14px) scale(.96); transition: opacity .1s var(--ease), transform .12s var(--ease), overlay .1s allow-discrete, display .1s allow-discrete; }
   dialog[open] { opacity: 1; transform: none; }
-  dialog::backdrop { opacity: 0; transition: opacity .22s var(--ease), overlay .22s allow-discrete, display .22s allow-discrete; }
+  dialog::backdrop { opacity: 0; transition: opacity .1s var(--ease), overlay .1s allow-discrete, display .1s allow-discrete; }
   dialog[open]::backdrop { opacity: 1; }
   @starting-style {
     dialog[open] { opacity: 0; transform: translateY(14px) scale(.96); }
@@ -20,9 +20,9 @@
   dialog.mfa::backdrop { opacity: 1; }
 
   /* menus, popovers, floating bars and pages */
-  #menu:not([hidden]), #pop:not([hidden]), .logs-menu:not([hidden]), .logs-pick-pop:not([hidden]) { animation: pop .2s var(--ease); transform-origin: top; }
-  #selTools:not([hidden]) { animation: lift .25s var(--ease); }
-  #logs:not([hidden]), #sheet, .sd-pane.on, #lockscreen:not([hidden]), #busy:not([hidden]) { animation: rise .28s var(--ease); }
+  #menu:not([hidden]), #pop:not([hidden]), .logs-menu:not([hidden]), .logs-pick-pop:not([hidden]) { animation: pop .09s var(--ease); transform-origin: top; }
+  #selTools:not([hidden]) { animation: lift .1s var(--ease); }
+  #logs:not([hidden]), #sheet, .sd-pane.on, #lockscreen:not([hidden]), #busy:not([hidden]) { animation: rise .1s var(--ease); }
   #syncPanel .scrolling.fresh > * { animation: fade .2s var(--ease); }
 
 

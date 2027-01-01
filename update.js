@@ -20,11 +20,24 @@ const AppUpdate = (() => {
   };
   const list = (notes = []) => el('ul', { className: 'up-notes' }, ...notes.map((n) => el('li', { textContent: n })));
 
+  // When the server last answered a version check, on this device.
+  const LAST = 'inknotes.lastUpdateCheck';
+  const stamp = () => { try { localStorage.setItem(LAST, String(Date.now())); } catch { /* storage is full or off */ } showLast(); };
+  function showLast() {
+    let at = 0;
+    try { at = Number(localStorage.getItem(LAST)) || 0; } catch { /* nothing saved */ }
+    const d = new Date(at), time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    const when = d.toDateString() === new Date().toDateString() ? `today at ${time}` : `${day(d)} at ${time}`;
+    $('o_last').textContent = at ? `Last checked ${when}` : 'Not checked on this device yet';
+  }
+
   function init(flush) {
     const button = $('o_update'), say = (text) => { $('o_update_s').textContent = text; };
     const web = !window.desktop && 'serviceWorker' in navigator;
     $('sdnav').querySelector('[data-tab=update]').hidden = false;
-    button.hidden = !web;
+    const checker = $('o_check');
+    button.hidden = true;
+    $('o_actions').hidden = $('o_last').hidden = !web;
     const mine = readRelease('release.json');
     const installed = async () => (web ? (await caches.keys()).find((n) => n.startsWith('inknotes-shell-')) : undefined);
     const loaded = installed(); // the version this page is running, even if a newer one downloads later
@@ -48,6 +61,7 @@ const AppUpdate = (() => {
       const name = res.ok && (await res.text()).match(/'(inknotes-shell-[^']+)'/)?.[1];
       if (!name) throw new Error('the server did not answer');
       const now = await loaded;
+      stamp();
       return !now || now === name ? null : { name, data: await readRelease(`release.json?check=${Date.now()}`, { cache: 'no-store' }) };
     };
 
@@ -76,14 +90,18 @@ const AppUpdate = (() => {
     const check = async () => {
       render(await mine);
       if (!web) return say('The desktop app updates when you run manager.bat.');
+      showLast();
       say('Checking for a newer version…');
+      checker.disabled = true; checker.textContent = 'Checking…';
       try {
         const next = await newest();
         render(await mine, next?.data);
         button.hidden = !next;
         say(next ? 'Your notes and settings stay on this device.' : 'You are on the latest version.');
       } catch { say('Could not check for a newer version. Connect to the internet and try again.'); }
+      finally { checker.disabled = false; checker.textContent = 'Check for updates'; }
     };
+    checker.onclick = check;
     $('settingsBtn').addEventListener('click', check);
     $('sdnav').querySelector('[data-tab=update]').addEventListener('click', check);
     button.onclick = () => run(button, say);
@@ -92,10 +110,10 @@ const AppUpdate = (() => {
     // The popup. "Later" keeps it quiet for that version until the app is opened again.
     let later = '';
     async function announce() {
-      if (document.hidden || document.querySelector('dialog[open]')) return;
+      if (document.hidden || Ink.writing || document.querySelector('dialog[open]')) return;
       let next;
       try { next = await newest(); } catch { return; } // offline
-      if (!next || next.name === later || document.querySelector('dialog[open]')) return;
+      if (!next || next.name === later || Ink.writing || document.querySelector('dialog[open]')) return;
       const top = next.data?.releases[0];
       const status = el('p', { className: 'up-status', role: 'status', textContent: 'Your notes and settings stay on this device.' });
       const d = el('dialog', { className: 'up-pop' });
