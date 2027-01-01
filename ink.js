@@ -76,8 +76,9 @@ const Ink = (() => {
     }
     return c.copy;
   }
-  function drawStroke(g, s, from = 1) {
-    if (from === 1) s = smooth(s);
+  // open: the pen is still down, so the line stops at the last midpoint and the tip layer draws the rest.
+  function drawStroke(g, s, from = 1, open = false) {
+    if (from === 1 && !open) s = smooth(s);
     const p = s.p, n = p.length / 3;
     g.lineCap = g.lineJoin = 'round';
     const rainbow = s.c === 'rainbow', hue = (i) => `hsl(${(i * 7) % 360} 90% 60%)`;
@@ -95,7 +96,7 @@ const Ink = (() => {
       g.stroke(); g.globalAlpha = alpha; return;
     }
     if (n === 1) { g.beginPath(); g.arc(p[0], p[1], width(0) / 2, 0, 7); g.fill(); return; }
-    if (from === 1 && !rainbow) { for (const [w, path] of runs(s)) { g.lineWidth = w; g.stroke(path); } return; }
+    if (from === 1 && !rainbow && !open) { for (const [w, path] of runs(s)) { g.lineWidth = w; g.stroke(path); } return; }
     // Smooth curve through the midpoints, width following pressure.
     for (let i = from; i < n; i++) {
       const a = (i - 1) * 3, b = i * 3, z = Math.max(0, i - 2) * 3;
@@ -115,7 +116,7 @@ const Ink = (() => {
         }
         g.beginPath(); g.moveTo(mx, my);
       }
-      if (i === n - 1) { g.lineWidth = width(i); g.lineTo(p[b], p[b + 1]); }
+      if (i === n - 1 && !open) { g.lineWidth = width(i); g.lineTo(p[b], p[b + 1]); }
       g.stroke();
     }
   }
@@ -211,11 +212,17 @@ const Ink = (() => {
     if (!heavy || !sharpView || page !== sharpPage || editing || only || selection.length || (action && action.tool !== 'pan')) return false;
     if (view.x === shownView.x && view.y === shownView.y && view.z === shownView.z) return false; // the ink changed, not the view
     const s = view.z / sharpView.z, dx = (sharpView.x - view.x) * view.z * dpr, dy = (sharpView.y - view.y) * view.z * dpr;
-    if (s < 0.6 || s > 1.8 || Math.abs(dx) > base.width * 0.4 || Math.abs(dy) > base.height * 0.4) return false; // too far from the picture
+    if (s < 0.5 || s > 2.5 || Math.abs(dx) > base.width * 0.7 || Math.abs(dy) > base.height * 0.7) return false; // too far from the picture
     if (!cached) { still_.width = base.width; still_.height = base.height; still_.getContext('2d').drawImage(base, 0, 0); cached = true; }
-    replaying++; clearLive(); setTransform(bg);
-    paint(bg, { x0: view.x, y0: view.y, x1: view.x + W / view.z, y1: view.y + H / view.z }, []); // paper for the newly shown edges
-    bg.setTransform(1, 0, 0, 1, 0, 0); bg.drawImage(still_, dx, dy, still_.width * s, still_.height * s);
+    replaying++; clearLive();
+    const cw = base.width, ch = base.height;
+    bg.setTransform(1, 0, 0, 1, 0, 0); bg.drawImage(still_, dx, dy, cw * s, ch * s);
+    // Only the edges the picture does not cover are drawn afresh, ink included.
+    bg.save(); bg.beginPath(); bg.rect(0, 0, cw, ch); bg.rect(dx, dy, cw * s, ch * s); bg.clip('evenodd'); setTransform(bg);
+    const had = { x0: sharpView.x, y0: sharpView.y, x1: sharpView.x + cw / dpr / sharpView.z, y1: sharpView.y + ch / dpr / sharpView.z };
+    const fresh = page.items.filter((it) => { if (it.t === 'obj') return true; const q = bounds(it); return q.x0 < had.x0 || q.y0 < had.y0 || q.x1 > had.x1 || q.y1 > had.y1; });
+    paint(bg, { x0: view.x, y0: view.y, x1: view.x + cw / dpr / view.z, y1: view.y + ch / dpr / view.z }, fresh);
+    bg.restore();
     shownView = { ...view }; updateBars();
     clearTimeout(settle); settle = setTimeout(settleDown, 110);
     return true;
@@ -230,14 +237,14 @@ const Ink = (() => {
     if (!page) return;
     setTransform(bg);
     dim = only;
-    paint(bg, { x0: view.x, y0: view.y, x1: view.x + W / view.z, y1: view.y + H / view.z });
+    paint(bg, { x0: view.x, y0: view.y, x1: view.x + base.width / dpr / view.z, y1: view.y + base.height / dpr / view.z });
     dim = null;
     drawTags();
     overlay();
     if (editing) placeEditor();
     updateBars();
     sharpView = { ...view }; shownView = { ...view }; sharpPage = page; cached = false;
-    heavy = page.items.reduce((n, s) => n + (s.p ? s.p.length / 3 : 10), 0) > 800;
+    heavy = page.items.reduce((n, s) => n + (s.p ? s.p.length / 3 : 10), 0) > 150;
   }
 
   let replaying = 0;
@@ -246,7 +253,7 @@ const Ink = (() => {
     finishText(); selection = []; render();
     const run = replaying, items = [...page.items];
     const total = items.reduce((n, s) => n + (s.p ? s.p.length / 3 : 10), 0), per = Math.max(2, Math.ceil(total / 300));
-    setTransform(bg); paint(bg, { x0: view.x, y0: view.y, x1: view.x + W / view.z, y1: view.y + H / view.z }, []);
+    setTransform(bg); paint(bg, { x0: view.x, y0: view.y, x1: view.x + base.width / dpr / view.z, y1: view.y + base.height / dpr / view.z }, []);
     let i = 0, k = 1;
     const tick = () => {
       if (run !== replaying) return; // anything that redraws the page ends the replay
@@ -880,22 +887,31 @@ const Ink = (() => {
     clearLive(); setTransform(fg); drawStroke(fg, action.stroke);
   }
 
-  // Safari shows ink a few frames late. This runs the line on to where the pen is about to be.
+  // The end of the line being written: a curve from where the fixed ink stops to the pen, and a little past it,
+  // because Safari shows ink a few frames late. Only this layer is redrawn, so a wrong guess never stays.
   function drawTip(s, e) {
     clearTip();
-    const at = action.raw, n = s.p.length, last = seen; seen = { x: at.x, y: at.y, t: e.timeStamp };
-    if (e.pointerType === 'mouse' || s.c === 'rainbow') return;
-    let next = (e.getPredictedEvents?.() || []).slice(0, 3).map(world);
-    if (!next.length && last && e.timeStamp > last.t) { // no prediction from the browser: carry the speed on
-      const k = Math.min(2.5, 22 / (e.timeStamp - last.t));
-      let dx = (at.x - last.x) * k, dy = (at.y - last.y) * k;
-      const far = Math.hypot(dx, dy) * view.z, cut = far > 32 ? 32 / far : 1; // never more than 32 screen pixels
-      next = [{ x: at.x + dx * cut, y: at.y + dy * cut }];
+    const at = action.raw, n = s.p.length, last = seen;
+    const dt = last ? e.timeStamp - last.t : 0;
+    const vx = dt > 0 ? (at.x - last.x) / dt : 0, vy = dt > 0 ? (at.y - last.y) / dt : 0;
+    // the speed is averaged, so the guessed end does not jitter from one sample to the next
+    seen = { x: at.x, y: at.y, t: e.timeStamp, vx: last ? ((last.vx ?? vx) + vx) / 2 : 0, vy: last ? ((last.vy ?? vy) + vy) / 2 : 0 };
+    if (n < 3) return;
+    let end = at;
+    if (e.pointerType !== 'mouse') {
+      const guess = e.getPredictedEvents?.()[0];
+      let dx = guess ? world(guess).x - at.x : seen.vx * 14, dy = guess ? world(guess).y - at.y : seen.vy * 14;
+      const far = Math.hypot(dx, dy) * view.z, cut = far > 14 ? 14 / far : 1; // never more than 14 screen pixels
+      end = { x: at.x + dx * cut, y: at.y + dy * cut };
     }
-    const pts = [{ x: s.p[n - 3], y: s.p[n - 2] }, at, ...next], w = s.w * (0.35 + 1.3 * s.p[n - 1]);
-    setTransform(tg); tg.lineCap = tg.lineJoin = 'round'; tg.lineWidth = w; tg.strokeStyle = shown(s.c);
-    tg.beginPath(); pts.forEach((q, i) => tg[i ? 'lineTo' : 'moveTo'](q.x, q.y)); tg.stroke();
-    const k = dpr * view.z, m = w * k + 4, xs = pts.map((q) => (q.x - view.x) * k), ys = pts.map((q) => (q.y - view.y) * k);
+    const ctrl = { x: s.p[n - 3], y: s.p[n - 2] };
+    const from = n >= 6 ? { x: (s.p[n - 6] + ctrl.x) / 2, y: (s.p[n - 5] + ctrl.y) / 2 } : ctrl;
+    const w = s.w * (0.35 + 1.3 * s.p[n - 1]);
+    setTransform(tg); tg.lineCap = tg.lineJoin = 'round'; tg.lineWidth = w;
+    tg.strokeStyle = s.c === 'rainbow' ? `hsl(${(n / 3 * 7) % 360} 90% 60%)` : shown(s.c);
+    tg.beginPath(); tg.moveTo(from.x, from.y); tg.quadraticCurveTo(ctrl.x, ctrl.y, end.x, end.y); tg.stroke();
+    const k = dpr * view.z, m = w * k + 4, pts = [from, ctrl, end];
+    const xs = pts.map((q) => (q.x - view.x) * k), ys = pts.map((q) => (q.y - view.y) * k);
     const x = Math.min(...xs) - m, y = Math.min(...ys) - m;
     ahead = [x, y, Math.max(...xs) + m - x, Math.max(...ys) + m - y];
   }
@@ -932,8 +948,8 @@ const Ink = (() => {
       const s = action.stroke, before = s.p.length / 3;
       for (const ev of events) {
         const raw = world(ev), n = s.p.length;
-        // The Pencil is followed exactly, with no stabiliser lag; finished strokes are still smoothed.
-        const k = ev.pointerType === 'mouse' ? 0.55 : ev.pointerType === 'pen' ? 1 : 0.9, f = action.f || { x: s.p[0], y: s.p[1] };
+        // A very light stabiliser takes the sensor jitter off the Pencil; the tip layer still reaches the pen.
+        const k = ev.pointerType === 'mouse' ? 0.55 : ev.pointerType === 'pen' ? 0.75 : 0.9, f = action.f || { x: s.p[0], y: s.p[1] };
         const pt = { x: f.x + (raw.x - f.x) * k, y: f.y + (raw.y - f.y) * k };
         action.f = pt; action.raw = raw;
         if (Math.hypot(pt.x - s.p[n - 3], pt.y - s.p[n - 2]) * view.z < 0.4) continue;
@@ -941,7 +957,7 @@ const Ink = (() => {
         s.p.push(Math.round(pt.x * 100) / 100, Math.round(pt.y * 100) / 100, Math.round(pr * 1000) / 1000);
       }
       if (s.t === 'hl') { if (s.p.length / 3 > before) { clearLive(); setTransform(fg); drawStroke(fg, s); } return; }
-      if (s.p.length / 3 > before) { setTransform(fg); drawStroke(fg, s, before); }
+      if (s.p.length / 3 > before) { setTransform(fg); drawStroke(fg, s, before, true); }
       drawTip(s, e);
       return;
     }
@@ -1210,10 +1226,14 @@ const Ink = (() => {
 
   new ResizeObserver(() => {
     W = stage.clientWidth || 1; H = stage.clientHeight || 1; dpr = window.devicePixelRatio || 1;
+    const cw = Math.round(Math.max(W, innerWidth) * dpr), ch = Math.round(Math.max(H, innerHeight) * dpr);
+    if (cw === base.width && ch === base.height) { // the picture already covers the new size: nothing to redraw
+      if (page) { updateBars(); if (editing) placeEditor(); } return;
+    }
     ahead = null; sharpView = null;
     for (const c of [base, live, tip]) { // one canvas pixel per screen pixel, never resampled
-      c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
-      c.style.width = `${c.width / dpr}px`; c.style.height = `${c.height / dpr}px`;
+      c.width = cw; c.height = ch;
+      c.style.width = `${cw / dpr}px`; c.style.height = `${ch / dpr}px`;
     }
     render();
   }).observe(stage);

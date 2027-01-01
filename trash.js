@@ -6,6 +6,7 @@ const Trash = (() => {
   const $ = (sel) => dlg.querySelector(sel);
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const RANK = { book: 0, group: 1, section: 2, page: 3 };
+  const DAY = new Intl.DateTimeFormat(); // one formatter for every row: making one per row is slow on iPad
 
   function node(kind, obj, parent, extra = {}) {
     const n = { id: obj.id, kind, obj, parent, kids: [], ...extra };
@@ -36,10 +37,10 @@ const Trash = (() => {
   }
 
   const under = (n) => n.kids.flatMap((k) => [k, ...under(k)]);
-  function check(n, on) {
+  function check(n, on, later) {
     for (const x of [n, ...under(n)]) checked[on ? 'add' : 'delete'](x.id);
     for (let p = n.parent; p; p = p.parent) checked[p.kids.every((k) => checked.has(k.id)) ? 'add' : 'delete'](p.id);
-    paint();
+    if (!later) paint();
   }
   // What an action really works on: trashed entries, and held items whose container is not ticked.
   const targets = () => [...checked].map((id) => nodes.get(id)).filter((n) => !n.context && (n.entry || !checked.has(n.parent.id)));
@@ -77,8 +78,13 @@ const Trash = (() => {
     twist.onclick = toggle;
     const label = el('button', { type: 'button', className: 'tr-name' });
     label.innerHTML = Icons.svg({ book: 'book', group: 'folder', section: 'section', page: 'page' }[n.kind]);
-    label.append(el('span', { textContent: name(n) }), el('small', { textContent: n.context ? 'Not in trash' : n.entry ? new Date(n.entry.at).toLocaleDateString() : '' }));
-    label.onclick = () => { if (n.kind !== 'page') return toggle(); viewing = n.id; paint(); view(); };
+    label.append(el('span', { textContent: name(n) }), el('small', { textContent: n.context ? 'Not in trash' : n.entry ? DAY.format(new Date(n.entry.at) || 0) : '' }));
+    label.onclick = () => {
+      if (n.kind !== 'page') return toggle();
+      viewing = n.id; // only the highlight changes: the tree is not rebuilt
+      dlg.querySelector('.tr-row.sel')?.classList.remove('sel'); r.classList.add('sel'); dlg.classList.add('viewing');
+      view();
+    };
     const r = el('div', { className: `tr-row${n.context ? ' context' : ''}${viewing === n.id ? ' sel' : ''}` }, box, twist, label);
     r.style.paddingLeft = `${8 + depth * 18}px`;
     return r;
@@ -107,7 +113,7 @@ const Trash = (() => {
     const items = data?.items || [];
     let x = 800, y = 600;
     for (const s of items) { if (s.t === 'obj') continue; const b = Ink.bounds(s); x = Math.max(x, b.x1 + 60); y = Math.max(y, b.y1 + 60); }
-    const k = Math.min(window.devicePixelRatio || 1, 4096 / Math.max(x, y)), c = el('canvas', { width: x * k, height: y * k });
+    const k = Math.min(window.devicePixelRatio || 1, 2048 / Math.max(x, y)), c = el('canvas', { width: x * k, height: y * k });
     c.style.width = `${x}px`;
     const g = c.getContext('2d'); g.scale(k, k);
     Ink.paint(g, { x0: 0, y0: 0, x1: x, y1: y }, items, data?.template || 'blank', { title: n.obj.title, date: host.date(n.obj.created) });
@@ -126,13 +132,14 @@ const Trash = (() => {
       dlg.addEventListener('keydown', (e) => e.stopPropagation()); // editor shortcuts stay out
       $('.tr-close').onclick = () => dlg.close();
       $('.tr-back').onclick = () => { viewing = null; paint(); };
-      $('.tr-all').onchange = (e) => { roots.forEach((n) => check(n, e.target.checked)); };
+      $('.tr-all').onchange = (e) => { roots.forEach((n) => check(n, e.target.checked, true)); paint(); };
       $('.tr-restore').onclick = () => act('restore');
       $('.tr-delete').onclick = () => act('purge');
       $('.tr-empty').onclick = () => act('purge', [...nodes.values()].filter((n) => n.entry));
     }
     checked.clear(); shut.clear(); viewing = null;
-    build(); paint(); dlg.showModal();
+    $('.tr-tree').replaceChildren(); dlg.classList.remove('viewing'); dlg.showModal();
+    requestAnimationFrame(() => setTimeout(() => { if (dlg.open) { build(); paint(); } })); // the window appears first, then fills
   }
   function refresh() { if (dlg?.open) { build(); paint(); } }
   return { open, refresh };

@@ -254,7 +254,7 @@
     level.decorate?.(el, obj);
     el.onclick = (e) => {
       if (pickClick(e, kind, obj.id)) return;
-      if (e.detail === 2) rename(obj, level.key); else level.open(obj, parent); // second click renames
+      if (e.detail === 2 && !document.body.classList.contains('ph')) rename(obj, level.key); else level.open(obj, parent); // second click renames
     };
     el.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!drag) rowMenu(kind, obj.id, e.clientX, e.clientY); });
     draggable(el);
@@ -1838,7 +1838,17 @@
     if (innerWidth <= 600 && !picking && !e.target.closest('.picked') && e.target.closest('.item.page') && !e.target.closest('button')) document.body.classList.add('nonav');
   });
   choose(Math.min(1, pens().length - 1)); keepPrefs(); toolbar(); renderLists(); openPage();
-  PhoneUI.ready({ select: (kind) => { startPicking(kind); picking = true; paintPicked(); }, clear: () => clearPicked() });
+  PhoneUI.ready({
+    select: (kind) => { startPicking(kind); picking = true; paintPicked(); }, clear: () => clearPicked(),
+    remove: (id = tree.sel.page) => remove('page', id), move: () => movePicker('page', [tree.sel.page]), theme: () => toggleTheme(),
+    // the app's own pen buttons do the work: a second tap on the tool in use opens its colors and sizes
+    tool: (kind) => {
+      if (kind === 'lasso') return document.querySelector('#tools [data-tool="lasso"]').click();
+      const list = pens(), i = kind === 'eraser' ? -1 : list[current]?.t === kind ? current : list.findIndex((p) => p.t === kind);
+      if (kind !== 'eraser' && i < 0) return;
+      $('penRow').children[i + 1].click();
+    }
+  });
   // A template opens on the canvas like a page: draw on it, and it saves and syncs by itself.
   async function editTemplate(t) {
     Ink.finishText(); await flush();

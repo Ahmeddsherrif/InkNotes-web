@@ -121,3 +121,19 @@ body.ph #titlebar #tools button:not(.pen), body.ph #titlebar #history button { w
 body.ph #titlebar #penRow { max-width: 128px; }
 body.ph #titlebar #addPen { width: 28px; } body.ph #titlebar #shapes { display: none; }
 body.ph #titlebar #history button { width: 34px; }
+
+/* ---- OneNote's draw row: pen, highlighter, eraser, lasso, undo ---- */
+body.ph[data-mode=draw] #titlebar { display: none; }
+body.ph .ph-tools { display: flex; justify-content: center; gap: 12px; height: 58px; background: var(--paper); border-bottom: 2px solid var(--bg); }
+body.ph .ph-tools button { width: 52px; display: grid; place-items: center; padding: 0; border-radius: 0; color: var(--text); border-bottom: 2px solid transparent; }
+body.ph .ph-tools button.on { border-bottom-color: var(--accent); }
+/* The page menu drops from the top. */
+body.ph #phSheet.top { align-items: flex-start; }
+body.ph #phSheet.top .ph-card { margin-top: calc(var(--top) + 60px); padding: 0; border-radius: 0 0 16px 16px; }
+body.ph #phSheet .ph-card button { display: flex; align-items: center; gap: 16px; }
+body.ph #phSheet.top .ph-card button { min-height: 52px; padding: 0 18px; border-bottom: 1px solid var(--line); border-radius: 0; }
+body.ph .ph-card button svg { flex: none; width: 22px; height: 22px; }
+body.ph #nav :is(#tabs, #pageList) .plus { display: none; }
+body.ph #nav #pageList:not(:has(.item))::after { content: "There aren't any pages here.\A Add a page to start taking notes."; white-space: pre-line; display: block; margin-top: 30vh; padding: 0 24px; text-align: center; line-height: 2; color: var(--dim); font-size: 15px; }
+body.ph #nav .item.page.card { position: relative; overflow: visible; transition: translate .18s; }
+body.ph .ph-del { position: absolute; left: calc(100% + 8px); top: 12px; bottom: 12px; width: 80px; border-radius: 14px; background: #ff3b30; color: #fff; font-size: 15px; font-weight: 600; }

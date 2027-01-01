@@ -42,8 +42,18 @@ const Sync = (() => {
   let id = localStorage.getItem('inknotes.deviceId');
   if (!id) localStorage.setItem('inknotes.deviceId', id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
   const deviceName = () => (localStorage.getItem('inknotes.deviceName') || '').trim() || kindName();
-  const kindName = () => (/iPhone|Android.*Mobile/i.test(navigator.userAgent) ? 'Phone'
-    : /iPad|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent)) ? 'Tablet' : 'Computer');
+  // The automatic name: the computer's own name in the desktop app, otherwise the kind of device and what it runs in.
+  // Browsers do not reveal the name the user gave the device.
+  const kindName = () => {
+    const host = window.desktop?.computerName;
+    if (host) return host.slice(0, 24);
+    const ua = navigator.userAgent, ios = /iPhone|iPod/.test(ua) ? 'iPhone' : /iPad/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1) ? 'iPad' : '';
+    const device = ios || (/Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android phone' : 'Android tablet')
+      : /Windows/.test(ua) ? 'Windows PC' : /Mac/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? 'Linux PC' : 'Computer');
+    const app = navigator.standalone || matchMedia('(display-mode: standalone)').matches ? (ios ? 'Home Screen' : 'App')
+      : /Edg|EdgiOS/.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '';
+    return app ? `${device} (${app})` : device;
+  };
 
   // ---------- compact wire format: points as small differences, about a third of the size ----------
   function pack(item) {

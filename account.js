@@ -95,7 +95,7 @@ const Account = (() => {
   // ---------- connection settings ----------
   async function paint() {
     const c = await Sync.connection();
-    $('o_device').value = Sync.deviceName(); $('url').value = c.url || ''; $('pw').value = c.pass || '';
+    $('o_device').value = localStorage.getItem('inknotes.deviceName') || ''; $('o_device').placeholder = Sync.kindName(); $('url').value = c.url || ''; $('pw').value = c.pass || '';
     $('pw').type = 'password'; $('pw-toggle').textContent = 'Show';
     $('rtsame').checked = localStorage.getItem('inknotes.rtSame') === '1'; $('rtsecret').value = ''; $('rturl').value = rtUrl;
     syncSame();
@@ -131,7 +131,7 @@ const Account = (() => {
     if (url && !pass) throw new Error('Enter the web app password.');
     if (rturl && !url) throw new Error('Connect the web app before the realtime database.');
     if (rtChanged && rturl && !secret && !rtPassword) throw new Error('Enter a realtime database password, or use the web app password.');
-    if (name !== Sync.deviceName()) { localStorage.setItem('inknotes.deviceName', name); changed.push('device name'); }
+    if (name !== (localStorage.getItem('inknotes.deviceName') || '')) { localStorage.setItem('inknotes.deviceName', name); changed.push('device name'); }
     localStorage.setItem('inknotes.rtSame', same ? '1' : '0');
     if (rtChanged) { rtPending = { url: rturl, password: rturl ? secret : '' }; changed.push('realtime database'); }
     if (linkChanged) {

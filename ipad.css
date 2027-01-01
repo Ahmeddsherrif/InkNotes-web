@@ -725,3 +725,6 @@ body.snap *, body.snap *::before, body.snap *::after { transition: none !importa
 @media (prefers-reduced-motion: reduce) { .sc-bar.loop i { animation: none; } }
 @keyframes sy-spin { to { rotate: 360deg; } }
 @media (prefers-reduced-motion: reduce) { #sync svg, .sc-hero .sy-ic svg { animation: none !important; } .sc-bar i { transition: none; } }
+
+/* Rows out of view are not laid out, so a long trash opens and scrolls quickly. */
+#trashView .tr-row { content-visibility: auto; contain-intrinsic-size: auto 38px; }
