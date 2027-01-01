@@ -486,26 +486,28 @@ const Sheet = (() => {
     find.value = search; document.body.classList.add('sheetview');
     load(); seen = signature();
   }
+  let picker = null; // the hidden CSV file input
+  // Listed under the top bar's import and export button.
+  const transfer = () => [['Copy table (for Excel or Sheets)', copy], ['Import CSV…', () => picker.click()], ['Export CSV', exportCsv]];
   function init(h) {
     host = h;
     find.oninput = () => { search = find.value.trim().toLowerCase(); apply(); };
     const file = el('input', { type: 'file', accept: '.csv', hidden: true });
+    picker = file;
     file.onchange = () => { if (file.files[0]) importCsv(file.files[0]); file.value = ''; };
     const icon = (name, label, run, text = '', className = '') => el('button', { type: 'button', title: label, ariaLabel: label, className, onclick: run, innerHTML: Icons.svg(name) + text });
     const seg = (label, ...kids) => { const s = el('div', { className: 'seg' }, ...kids); s.setAttribute('role', 'group'); s.setAttribute('aria-label', label); return s; };
     const add = icon('add', 'Add a column and choose its type', () => newColumn(add), 'Column');
-    reset = icon('undo', 'Clear search and filters', () => { search = find.value = ''; filters = {}; draw(); });
+    reset = icon('close', 'Clear search and filters', () => { search = find.value = ''; filters = {}; draw(); });
     reset.hidden = true;
     const choose = icon('list', 'Show or hide columns', () => fields(choose), 'Fields');
     const act = (text, title, run) => el('button', { type: 'button', textContent: text, title, ariaLabel: title, onclick: run });
     document.querySelector('.rrow[data-tab="sheet"]').append(
       seg('Rows', act('Show', 'Show these objects', () => setHidden(0)), act('Hide', 'Hide these objects', () => setHidden(1)),
-        act('↑', 'Move picked rows up', () => reorder(-1)), act('↓', 'Move picked rows down', () => reorder(1)),
-        act('Undo', 'Undo', () => { Ink.undo(); load(); })),
+        act('↑', 'Move picked rows up', () => reorder(-1)), act('↓', 'Move picked rows down', () => reorder(1))),
       seg('Table', icon('plus', 'Add a row', addRow, 'Add row', 'primary'), add, choose),
       seg('Find', find, count, reset),
-      seg('Show on the page', icon('eyeOnly', 'Show only objects linked to the listed rows', only), icon('eye', 'Show all objects on the page', showAll)),
-      seg('Data', icon('copy', 'Copy table (paste into Excel or Sheets)', copy), icon('open', 'Import CSV', () => file.click()), icon('save', 'Export CSV', exportCsv)));
+      seg('Show on the page', icon('eyeOnly', 'Show only objects linked to the listed rows', only), icon('eye', 'Show all objects on the page', showAll)));
     const sheet = el('div', {}, el('table', {}, el('colgroup'), head, body));
     lists.hidden = true;
     box.append(sheet, lists, file);
@@ -514,5 +516,5 @@ const Sheet = (() => {
     document.getElementById('stage').addEventListener('pointerdown', () => { if (box.contains(document.activeElement)) document.activeElement.blur(); });
   }
   const reload = () => { if (!box.hidden) load(); };
-  return { init, open, close, sync, reload, get isOpen() { return !box.hidden; } };
+  return { init, transfer, open, close, sync, reload, get isOpen() { return !box.hidden; } };
 })();

@@ -24,7 +24,10 @@ const Ink = (() => {
   let lastPen = 0, lastHover = 0, editing = null, frame = 0;
   let penDown = false, penUsed = false, gesture = null; // gesture: where the view was when fingers landed
   // True while the pen is writing or has only just lifted: every finger and palm is ignored.
-  const penBusy = () => penDown || Date.now() - lastPen < 500;
+  // A lift Safari never reported goes stale, so it cannot lock fingers out of the page, toolbar and lists.
+  const penBusy = () => Date.now() - lastPen < (penDown ? 1500 : 500);
+  // The page itself takes a finger back sooner than the buttons do, so scrolling can follow writing at once.
+  const penOnPage = () => Date.now() - lastPen < (penDown ? 1500 : 120);
   const capture = (id) => { try { stage.setPointerCapture(id); } catch { /* the pointer already ended */ } };
   const hooks = { change() {}, state() {}, header() {}, draft() {}, removed() {} };
   let clip = '';
@@ -977,7 +980,7 @@ const Ink = (() => {
   // A palm that landed just before the pen must not leave the page moved or marked.
   function dropTouches() {
     if (action?.touch) { abort(action); if (action.removed?.length) { page.items = page.items.filter((s) => !action.added.includes(s)); page.items.push(...action.removed); } action = null; rect = null; clearLive(); }
-    if (gesture && (Date.now() - gesture.t < 1500 || (gesture.far || 0) < 60)) { view = { ...gesture.view }; hooks.state(); }
+    if (gesture && (gesture.far || 0) < 30) /* only a palm's drift is undone, never a real scroll or zoom */ { view = { ...gesture.view }; hooks.state(); }
     touches.clear(); pinch = null; gesture = null; invalidate();
   }
   stage.addEventListener('pointerdown', (e) => {
@@ -991,8 +994,9 @@ const Ink = (() => {
     }
     if (e.pointerType === 'touch') {
       // A pen lift that Safari never reported must not leave fingers ignored for good.
-      if (penDown && Date.now() - lastPen > 3000) { penDown = false; if (action && !action.touch) end(); }
-      if ((action && !action.touch) || penBusy() || Math.max(e.width, e.height) > (penUsed ? 60 : 90)) return; // palm: stricter once a pen is in use
+      if (penOnPage() || Math.max(e.width, e.height) > 90) return; // palm (Safari reports many fingertips above 60)
+      penDown = false;
+      if (action && !action.touch && action.pen) end(); // a pen stroke whose lift went missing
     }
     // A palm that came to rest between words must not turn the next finger's scroll into a pinch.
     if (e.pointerType === 'touch' && penUsed && !action) {
@@ -1015,6 +1019,7 @@ const Ink = (() => {
     if (action) return;
     capture(e.pointerId);
     start(e);
+    if (action) action.pen = e.pointerType === 'pen';
     cursor(e);
   });
   // Raw updates arrive before the next frame, which lowers pen latency where supported.
@@ -1032,7 +1037,8 @@ const Ink = (() => {
       if (action?.touch) return move(e);
       if (!pinch) return;
       if (penUsed && !gesture?.moving) {
-        if (Math.hypot(t.x - t.sx, t.y - t.sy) < (Date.now() - lastHover < 500 ? 40 : 14)) return;
+        const need = touches.size > 1 ? 6 : Date.now() - lastHover < 500 ? 20 : 8;
+        if (Math.hypot(t.x - t.sx, t.y - t.sy) < need) return;
         if (gesture) gesture.moving = true;
         pinch = pinchState(); return;
       }
@@ -1072,10 +1078,10 @@ const Ink = (() => {
 
   // Safari can lose the Pencil's lift on the canvas, which left every finger ignored. Catch it anywhere.
   const penLifted = () => {
-    if (!penDown) return;
-    penDown = false; lastPen = Date.now();
-    if (action && !action.touch) end();
+    if (penDown) { penDown = false; lastPen = Date.now(); }
+    if (action?.pen) end(); // even if the lift came with another pointer id
   };
+  stage.addEventListener('lostpointercapture', (e) => { if (e.pointerType === 'pen') setTimeout(penLifted); });
   for (const name of ['pointerup', 'pointercancel']) addEventListener(name, (e) => { if (e.pointerType === 'pen') setTimeout(penLifted); }, true);
   for (const name of ['touchend', 'touchcancel']) document.addEventListener(name, (e) => {
     const stylus = (list) => [...list].some((t) => t.touchType === 'stylus');

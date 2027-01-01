@@ -133,6 +133,8 @@ const ObjectPanel = (() => {
     export: '<path d="M12 15V4m-4.5 4.5L12 4l4.5 4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"/>',
     labels: '<path d="M4 12V4h8l8 8-8 8z"/><circle cx="8.5" cy="8.5" r="1.2"/>'
   };
+  // Listed under the top bar's import and export button: the picked objects, or all of them.
+  const transfer = () => [['Import objects…', () => picker.click()], ['Export objects', () => exportObjects(picked().size ? [...picked()] : objects().map((r) => r.obj.id))]];
   // Fills the Objects ribbon tab.
   function ribbon() {
     const act = (text, title, run, { icon, className = '', only = false, id = '' } = {}) => {
@@ -165,10 +167,6 @@ const ObjectPanel = (() => {
         act('Stack', 'Stack down the page in list order', stack, { icon: 'stack', only: true })),
       tags,
       seg('Visibility', act('Show only picked', 'Show only picked', isolate, { icon: 'isolate', only: true, id: 'objIsolate' })),
-      seg('Manage',
-        act('Import', 'Import objects', () => picker.click(), { icon: 'import', only: true }),
-        act('Export', 'Export the picked objects, or all of them', () => exportObjects(picked().size ? [...picked()] : all()), { icon: 'export', only: true }),
-        act('Labels', 'Manage labels', () => document.querySelector('[data-rtab="manager"]').click(), { icon: 'labels', only: true })),
       seg('Picked', act('', 'Clear the picked objects', () => host.clearPicked(), { id: 'objUnpick', className: 'obj-picked' })));
     markTags();
   }
@@ -267,5 +265,5 @@ const ObjectPanel = (() => {
     setOpen(!phone() && wanted());
     void $('objs').offsetWidth; $('objs').style.transition = '';
   }
-  return { init, refresh, thumb, tally, menu, bulkItems, remove, get active() { return active; }, reveal: (force) => { if (host && (force || wanted())) setOpen(true); }, get isOpen() { return open; } };
+  return { init, transfer, refresh, thumb, tally, menu, bulkItems, remove, get active() { return active; }, reveal: (force) => { if (host && (force || wanted())) setOpen(true); }, get isOpen() { return open; } };
 })();

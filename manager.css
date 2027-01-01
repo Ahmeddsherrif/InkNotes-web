@@ -8,9 +8,10 @@ body.mgrview #history, body.mgrview #selTools, body.mgrview #objToggle { display
 #manager input:not([type=checkbox]):not([type=color]), #manager select { min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); padding: 7px 10px; font-size: 14px; }
 #manager input[type=color] { width: 34px; height: 32px; flex: none; padding: 0; border: 0; background: none; cursor: pointer; }
 #manager p { color: var(--dim); font-size: 13px; padding: 8px; }
-.mgr-side { flex: none; width: 320px; display: flex; flex-direction: column; min-height: 0; background: var(--col2); border-right: 1px solid var(--line); }
-.mgr-side h3 { margin: 0; padding: 12px 12px 8px; font-size: 15px; }
-.mgr-side nav { display: flex; gap: 6px; padding: 0 10px 8px; border-bottom: 1px solid var(--line); }
+.mgr-side { flex: none; width: 340px; display: flex; flex-direction: column; min-height: 0; margin: 0 12px 12px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.mgr-side header { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 14px; }
+.mgr-side h3 { flex: 1; min-width: 0; font-size: 15px; }
+.mgr-side nav { display: flex; gap: 4px; margin: 0 10px 6px; padding: 3px; border-radius: 11px; background: var(--bg); }
 .mgr-side nav button { flex: 1; }
 .mgr-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
 .mgr-list h6 { margin: 12px 6px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
@@ -24,24 +25,52 @@ body.mgrview #history, body.mgrview #selTools, body.mgrview #objToggle { display
 .mgr-go .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .mgr-fold { flex: none; width: 24px; }
 #manager button.mgr-fold { background: none; padding: 4px 0; }
-.mgr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 14px 18px 0; }
-.mgr-head, .mgr-add, .mgr-bulk, .mgr-kinds, .mgr-top, .mgr-tools { display: flex; align-items: center; gap: 8px; }
-.mgr-head input { flex: 1; max-width: 320px; margin-left: auto; }
-.mgr-add input:not([type=color]) { flex: 1; max-width: 360px; }
+.mgr-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 4px 12px 12px; container-type: inline-size; }
+.mgr-head, .mgr-add, .mgr-bulk, .mgr-kinds, .mgr-tools { display: flex; align-items: center; gap: 8px; }
+.mgr-kinds { gap: 2px; padding: 3px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+#manager .mgr-kinds button:not(.on) { background: none; }
+.mgr-kinds b { margin-left: 8px; font-size: 11px; opacity: .65; }
+.mgr-head input { flex: 1; max-width: 360px; margin-left: auto; }
+.mgr-add { padding: 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+#manager .mgr-new { flex: 2; }
+#manager .mgr-newnote { flex: 3; }
 .mgr-bulk { flex-wrap: wrap; min-height: 32px; }
-.mgr-bulk small { color: var(--dim); margin-right: 4px; }
-.mgr-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; align-content: start; padding-bottom: 16px; }
-.mgr-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 12px; background: color-mix(in srgb, var(--text) 3%, transparent); cursor: grab; }
-.mgr-card.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); }
-#manager .mgr-swatch { flex: none; width: 20px; height: 20px; padding: 0; border-radius: 50%; }
-.mgr-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
-.mgr-top b { font-size: 12px; color: var(--dim); }
-.mgr-tools { justify-content: flex-end; font-size: 12px; }
-.mgr-tools input { margin-right: auto; }
-@media (max-width: 700px) {
-  #manager { flex-direction: column-reverse; }
-  .mgr-side { width: auto; height: 42%; border-right: 0; border-top: 1px solid var(--line); }
+.mgr-bulk small { margin-right: 6px; font-weight: 600; }
+#manager button.mgr-chip { border-radius: 99px; padding: 5px 13px; }
+#manager button.mgr-chip.on { background: color-mix(in srgb, var(--accent) 24%, transparent); color: inherit; box-shadow: inset 0 0 0 1px var(--accent); }
+.mgr-table { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); overflow: hidden; }
+.mgr-columns, .mgr-row { display: grid; grid-template-columns: 18px 18px minmax(120px, 1.2fr) minmax(100px, 2fr) minmax(110px, 1.3fr) 128px; align-items: center; gap: 12px; padding: 0 14px; }
+.mgr-columns { flex: none; min-height: 36px; font-size: 12px; color: var(--dim); border-bottom: 1px solid var(--line); scrollbar-gutter: stable; overflow: hidden; }
+#manager button.mgr-col { justify-self: start; background: none; padding: 4px 0; font-size: 12px; color: var(--dim); }
+.mgr-grid { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.mgr-row { position: relative; min-height: 46px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); cursor: pointer; }
+.mgr-row:hover { background: var(--hover); }
+.mgr-row.picked { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.mgr-row.on { background: color-mix(in srgb, var(--c) 18%, transparent); box-shadow: inset 3px 0 var(--c); }
+.mgr-row input[type=checkbox], .mgr-columns input { width: 16px; height: 16px; accent-color: var(--accent); }
+#manager .mgr-swatch { width: 16px; height: 16px; padding: 0; border-radius: 6px; background: var(--c); }
+.mgr-name, .mgr-name span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; font-size: 14px; }
+.mgr-name span { display: block; }
+#manager .mgr-row input.mgr-note { border-color: transparent; background: transparent; font-size: 13px; padding: 5px 8px; }
+#manager .mgr-row input.mgr-note:hover, #manager .mgr-row input.mgr-note:focus { border-color: var(--line); background: var(--bg); }
+.mgr-use { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0; }
+.mgr-use i { font-style: normal; font-size: 11px; padding: 2px 8px; border-radius: 99px; background: color-mix(in srgb, var(--text) 9%, transparent); }
+.mgr-use small { font-size: 11px; color: var(--dim); }
+.mgr-tools { justify-content: flex-end; gap: 4px; font-size: 12px; }
+@media (hover: hover) { .mgr-row .mgr-tools { opacity: 0; } .mgr-row:is(:hover, :focus-within, .on) .mgr-tools { opacity: 1; } }
+@container (max-width: 760px) {
+  .mgr-columns, .mgr-row { grid-template-columns: 18px 18px minmax(0, 1fr) auto 128px; }
+  .mgr-columns > :nth-child(4), .mgr-row .mgr-note { display: none; }
+}
+@container (max-width: 520px) {
+  .mgr-columns, .mgr-row { grid-template-columns: 18px 18px minmax(0, 1fr) auto; }
+  .mgr-columns > :nth-child(n+5), .mgr-row .mgr-use { display: none; }
+  .mgr-add, .mgr-head { flex-wrap: wrap; }
+  #manager .mgr-newnote { flex-basis: 100%; order: 2; }
+}
+@media (max-width: 900px) {
+  #manager { flex-direction: column; }
+  .mgr-side { width: auto; height: 42%; margin: 0 10px 10px; }
   .mgr-head { flex-wrap: wrap; }
-  .mgr-main { padding: 10px 10px 0; }
 }
 body.mgrview .bar2 { display: none; }

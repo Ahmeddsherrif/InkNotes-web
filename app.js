@@ -1074,12 +1074,17 @@
   document.addEventListener('touchmove', (e) => { if (drag) e.preventDefault(); }, { passive: false });
   // The click that follows a drop or long press must not select or close anything.
   // On a narrow screen the notebooks get out of the way as soon as the page is touched.
-  // On a touch screen the Pencil also puts the sidebar away. That press leaves no mark, as the page moves under it.
+  // On a touch screen the Pencil also puts the notebooks column away. That press leaves no mark, as the page moves under it.
   $('stage').addEventListener('pointerdown', (e) => {
     const away = e.pointerType === 'pen' && matchMedia('(pointer: coarse)').matches;
     const open = !document.body.classList.contains('nonav') && !document.body.classList.contains('full');
-    if (open && (away || innerWidth <= 600)) { e.preventDefault(); e.stopPropagation(); }
-    if (away || innerWidth < 900) document.body.classList.add('nonav');
+    // The Pencil puts away only the notebooks column; sections and pages stay until full screen.
+    if (away && innerWidth > 600) {
+      if (open && $('nav').dataset.depth === '3') { e.preventDefault(); e.stopPropagation(); fly(2); }
+      return;
+    }
+    if (open && innerWidth <= 600) { e.preventDefault(); e.stopPropagation(); }
+    if (innerWidth < 900) document.body.classList.add('nonav');
   }, true);
   $('navOpen').onclick = () => document.body.classList.remove('nonav', 'full');
   $('navBack').onclick = () => fly($('nav').dataset.depth === '3' ? 2 : 3);
@@ -1469,7 +1474,7 @@
     pens().push({ t, c, w }); choose(pens().length - 1); saveTree(); toolbar(); popup($('penRow').lastElementChild, t);
   }])]);
   $('ruler').onclick = () => { s.ruler = !s.ruler; if (s.ruler && s.tool !== 'hl') setTool('pen'); else toolbar(); };
-  $('undo').onclick = Ink.undo; $('redo').onclick = Ink.redo;
+  $('undo').onclick = () => { Ink.undo(); Sheet.reload(); }; $('redo').onclick = () => { Ink.redo(); Sheet.reload(); };
   $('finger').onclick = () => { s.finger = !s.finger; tree.finger = s.finger; saveTree(); toolbar(); };
   $('manageMeta').onclick = () => document.querySelector('[data-rtab="manager"]').click();
   // ---- objects and table ----
@@ -1613,19 +1618,17 @@
   theme();
   const help = () => ask(Inbox.shortcut.get() + ' open or close quick capture\nP pen, H marker, E eraser, L lasso, T text, V pan\nCtrl+Z undo, Ctrl+Y redo, Delete removes a selection\nIn a list: Ctrl or Shift+click selects, Ctrl+A all, Ctrl+C, X, V copy, cut, paste\nPinch or Ctrl+wheel to zoom, two fingers to move\nHold or right-click a tab or page for its menu; hold and drag to move it', null);
   const below = (el, entries) => { const r = el.getBoundingClientRect(); menu(r.left, r.bottom + 4, entries); };
-  $('template').onclick = () => Library.open();
-  $('sheetBtn').onclick = () => sheetTab().click();
   $('more').onclick = () => below($('more'), [
-    ['Create'], ['New section', () => { const nb = curBook(); if (nb) addSection(nb); }], ['New notebook', addBook],
-    ['View'], ['Replay ink', Ink.replay], [darkPaper ? 'Light appearance' : 'Dark appearance', toggleTheme],
-    ['App'], ['Sync center', () => Account.center()], ['Settings…', () => Settings.open(), { key: 'Ctrl+,' }], ['Activity log', () => { $('open-logs').click(); }], ['Help and shortcuts', help]
+    ['App'], ['Sync center', () => Account.center()], ['Templates…', () => Library.open()], ['Replay ink', Ink.replay], ['Activity log', () => { $('open-logs').click(); }], ['Help and shortcuts', help]
   ]);
+  // Every import and export lives behind this one button, including those of the open sheet and objects.
   $('export').onclick = () => below($('export'), [
+    ...(Sheet.isOpen ? [['Sheet table'], ...Sheet.transfer()] : []),
     ['PDF'], ['This page', () => exportPdf('page')], ['This section', () => exportPdf('section')], ['This notebook', () => exportPdf('book')],
     ['Image'], ['This page as PNG', exportPng],
+    ['Objects'], ...ObjectPanel.transfer(),
     ['OneNote'], ['Send page', () => OneNote.exportNotes('page')], ['Send section', () => OneNote.exportNotes('section')], ['Send notebook', () => OneNote.exportNotes('book')], ['Send everything', () => OneNote.exportNotes('all')], ['Import from OneNote…', OneNote.importNotes],
     ['OneNote files'], ['Import a .one or .onepkg file…', OneNote.importFile], ['Save page as .one', () => OneNote.exportNotes('page', true)], ['Save section as .one', () => OneNote.exportNotes('section', true)], ['Save notebook as .onepkg', () => OneNote.exportNotes('book', true)],
-    ['Organise'], ['Manage labels and categories…', () => document.querySelector('[data-rtab="manager"]').click()],
     ['Organise in Excel'], ['Export structure (.xlsx)', Organize.exportBook], ['Import structure (.xlsx)…', Organize.importBook],
     ['Templates'], ['Export all templates', Library.exportAll], ['Import templates…', Library.importFile],
     ['Backup'], ['Back up all notes', backup], ['Restore a backup…', () => $('importFile').click()]
@@ -1758,9 +1761,8 @@
 
   // ---- right-click menus by place ----
   const viewItems = () => [['View'], ['Zoom in', () => Ink.setZoom(Ink.zoom * 1.25)], ['Zoom out', () => Ink.setZoom(Ink.zoom / 1.25)], ['Actual size', Ink.resetZoom], ['Default view', Ink.resetView],
-    ['Show sidebar', () => $('toggleNav').click(), { on: !document.body.classList.contains('nonav') }],
     ['Light appearance', toggleTheme, { on: !darkPaper }]];
-  const appItems = () => [['App'], ['Sync center', () => Account.center()], ['Settings…', () => Settings.open(), { key: 'Ctrl+,' }], ['Activity log', () => $('open-logs').click()], ['Help and shortcuts', help]];
+  const appItems = () => [['App'], ['Help and shortcuts', help]];
   const history = () => [['History'], ['Undo', Ink.undo, { key: 'Ctrl+Z', off: !Ink.canUndo }], ['Redo', Ink.redo, { key: 'Ctrl+Y', off: !Ink.canRedo }]];
   const toolItems = () => [['Tools'], ...[['Pen', 'pen', 'P'], ['Highlighter', 'hl', 'H'], ['Eraser', 'eraser', 'E'], ['Select', 'select', 'S'], ['Lasso', 'lasso', 'L'], ['Text', 'text', 'T'], ['Pan', 'pan', 'V']]
     .map(([n, t, key]) => [n, () => setTool(t), { key, on: s.tool === t }])];
@@ -1774,7 +1776,7 @@
         ['Danger'], ['Delete', () => $('selDel').click(), { key: 'Del', danger: true }]];
       return [...history(), ['Insert'], ['Paste here', () => Ink.paste(at), { off: !Ink.canPaste }], ['Text here', () => { setTool('text'); Ink.textAt(at); }],
         ['Select all', Ink.selectAll], ['New page', () => addPage()], ...toolItems(), ...viewItems(),
-        ['Page'], ['Templates…', () => Library.open()], ['Rename page…', () => rename(curPage(), 'title'), { off: !curPage() }], ['Export as PDF', () => exportPdf('page')], ['Export as PNG', exportPng]];
+        ['Page'], ['Templates…', () => Library.open()], ['Rename page…', () => rename(curPage(), 'title'), { off: !curPage() }]];
     }
     const pen = t.closest('#penRow .pen'), i = pen ? [...$('penRow').children].indexOf(pen) - 1 : -2;
     if (i >= 0) {
@@ -1792,13 +1794,11 @@
     if (t.closest('#history')) return history();
     if (t.closest('#books')) return [['Notebooks'], ['New notebook', addBook]];
     if (t.closest('#pages')) return [['Pages'], ['New page', () => addPage(), { off: !curSection() }], ['Templates…', () => Library.open()],
-      ['Sort, filter and group…', () => bars.page.open()],
-      ['Export'], ['Section as PDF', () => exportPdf('section'), { off: !curSection() }]];
-    if (t.closest('#nav')) return [['Organise'], ['New section', () => addSection(curBook()), { off: !curBook() }], ['New section group', () => addGroup(curBook()), { off: !curBook() }], ['New notebook', addBook], ['Manage labels and categories…', () => Meta.manage()],
-      ['Export'], ['Notebook as PDF', () => exportPdf('book')], ['Back up all notes', backup], ['View'], ['Hide sidebar', () => $('toggleNav').click()]];
+      ['Sort, filter and group…', () => bars.page.open()]];
+    if (t.closest('#nav')) return [['Organise'], ['New section', () => addSection(curBook()), { off: !curBook() }], ['New section group', () => addGroup(curBook()), { off: !curBook() }], ['New notebook', addBook], ['Manage labels and categories…', () => Meta.manage()]];
     if (t.closest('#export')) { $('export').click(); return []; }
     return [['Create'], ['New page', () => addPage(), { off: !curSection() }], ['New notebook', addBook], ['Find a page', () => $('searchBtn').click()],
-      ...viewItems(), ['Data'], ['Sync now', () => Sync.syncNow()], ['Back up all notes', backup], ['Restore a backup…', () => $('importFile').click()], ...appItems()];
+      ...viewItems(), ...appItems()];
   };
 
   OneNote.init({
@@ -1820,13 +1820,9 @@
     document.querySelectorAll('.rrow').forEach((r) => { r.hidden = r.dataset.tab !== on; });
     if (on === 'objects') ObjectPanel.reveal(innerWidth > 600);
   };
-  const middle = () => { const r = $('stage').getBoundingClientRect(); return { clientX: r.left + 60, clientY: r.top + 140 }; };
   const RUN = {
-    page: () => addPage(), section: () => { const nb = curBook(); if (nb) addSection(nb); }, text: () => setTool('text'), selectAll: () => Ink.selectAll(), paste: () => Ink.paste(middle()),
-    import: () => OneNote.importNotes(), file: () => OneNote.importFile(), space: () => setTool('space'),
-    shapes: (b) => below(b, [['Shapes'], ...[['Line', 'line'], ['Arrow', 'arrow'], ['Rectangle', 'rect'], ['Ellipse', 'ellipse']].map(([n, k]) => [n, () => { s.shape = k; setTool('shape'); }])]),
-    zoomIn: () => Ink.setZoom(Ink.zoom * 1.25), zoomOut: () => Ink.setZoom(Ink.zoom / 1.25), zoom100: () => Ink.resetZoom(), defaultView: () => Ink.resetView(), nav: () => $('toggleNav').click(),
-    theme: () => toggleTheme(), logs: () => $('open-logs').click(), settings: () => Settings.open()
+    zoomIn: () => Ink.setZoom(Ink.zoom * 1.25), zoomOut: () => Ink.setZoom(Ink.zoom / 1.25), zoom100: () => Ink.resetZoom(), defaultView: () => Ink.resetView(),
+    theme: () => toggleTheme()
   };
   document.querySelectorAll('[data-run]').forEach((b) => { b.onclick = () => RUN[b.dataset.run](b); });
 

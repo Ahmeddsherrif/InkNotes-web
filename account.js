@@ -463,7 +463,7 @@ const Account = (() => {
     }));
     box.replaceChildren(
       node('aside', {}, node('h2', { textContent: 'Sync center' }), nav,
-        node('footer', {}, button('Connection settings', () => { box.close(); Settings.open('conn'); }), button('Activity log', () => { box.close(); $('open-logs').click(); }))),
+        node('footer', {}, button('Connection settings', () => { box.close(); Settings.open('conn'); }))),
       node('main', {}, node('header', {}, node('div', {}, node('h2', { textContent: title }), node('p', { textContent: about })), button('✕', () => box.close(), { title: 'Close' })), scroller));
     scroller.scrollTop = scroll;
     // countdowns tick without redrawing the whole panel

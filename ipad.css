@@ -390,7 +390,7 @@ body.trash .listbar, .obj-head { display: none; }
 }
 
 /* Objects view: commands in the header, only the columns on the page */
-body.sheetview #objs, body.sheetview #objToggle, body.sheetview #history, body.sheetview #selTools { display: none; }
+body.sheetview #objs, body.sheetview #objToggle, body.sheetview #selTools { display: none; }
 .rrow .seg button.on { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 .rrow .seg button.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .rrow .seg input { width: 180px; height: 32px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: 9px; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); font-size: 14px; }

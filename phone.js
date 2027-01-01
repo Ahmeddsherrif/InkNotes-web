@@ -86,8 +86,8 @@ const PhoneUI = (() => {
     const row = () => document.querySelector('#pageList .item.sel');
     open([['Page'],
       ['Page options (rename, move, delete…)', () => row()?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))],
-      ['Share and export…', () => $('export').click()], ['Templates…', () => $('template').click()],
-      ['Tools'], ['Insert', () => tools('insert')], ['View and zoom', () => tools('view')], ['Home', () => tools('home')],
+      ['Share and export…', () => $('export').click()], ['Templates…', () => Library.open()],
+      ['Tools'], ['View and zoom', () => tools('view')],
       ['Ink Notes'], ['Object tools', () => tools('objects')], ['Object list', () => { mode = null; tab('objects'); go('objects'); if ($('objs').classList.contains('shut')) $('objToggle').click(); }],
       ['Sheet', () => tools('sheet')], ['Manager', () => tools('manager')],
       ['App'], ['Sync center', () => Account.center()], ['Settings…', () => { Ink.settings.finger = finger; $('settingsBtn').click(); }], ['All commands…', () => $('more').click()]]);

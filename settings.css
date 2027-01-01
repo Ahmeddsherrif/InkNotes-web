@@ -338,3 +338,23 @@ dialog.mfa .row.end{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px
 #penPad { display: block; width: 100%; height: 120px; margin: 6px 0; border: 1px dashed var(--line); border-radius: 10px; color: var(--ink); touch-action: none; cursor: crosshair; }
 
 #sdnav button[hidden] { display: none; }
+
+/* Software update pane and popup */
+.up-hero { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.up-hero > b { font-size: 24px; }
+.up-badge { align-self: flex-start; padding: 3px 11px; border-radius: 99px; font-size: 12px; font-weight: 600; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.up-badge.new { background: var(--accent); color: var(--on-accent); }
+.up-meta { display: flex; flex-wrap: wrap; gap: 8px; }
+.up-meta div { display: flex; flex-direction: column; gap: 2px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.up-meta small, .up-pop small, #o_update_s, .up-status, #o_past small { color: var(--dim); }
+.up-notes { padding-left: 18px; margin-top: 6px; line-height: 1.7; }
+#o_update { align-self: flex-start; }
+#o_past details { padding: 10px 2px; border-bottom: 1px solid var(--line); }
+#o_past summary { cursor: pointer; }
+#o_past summary span { margin: 0 10px; }
+dialog.up-pop { width: min(440px, 92vw); max-height: 85vh; overflow-y: auto; }
+.up-pop h3 { margin: 12px 0 2px; font-size: 20px; }
+.up-pop .up-notes { margin-top: 12px; }
+.up-status { margin-top: 14px; font-size: 12px; }
+.up-pop footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.up-pop footer button { padding: 9px 18px; }
